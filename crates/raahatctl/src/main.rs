@@ -1,14 +1,18 @@
+use anyhow::{Context, Result};
+use clap::{Parser, Subcommand};
+use raahat_core::{config::ServerConfig, identity::KeyPair};
 use std::{
     fs::{self, OpenOptions},
     io::Write,
     path::{Path, PathBuf},
 };
-use anyhow::{Context, Result};
-use clap::{Parser, Subcommand};
-use raahat_core::{config::ServerConfig, identity::KeyPair};
 
 #[derive(Debug, Parser)]
-#[command(name = "raahatctl", version, about = "Raahat VPN administration utility")]
+#[command(
+    name = "raahatctl",
+    version,
+    about = "Raahat VPN administration utility"
+)]
 struct Cli {
     #[command(subcommand)]
     command: Command,
@@ -46,14 +50,17 @@ fn generate_keys(output_dir: &Path) -> Result<()> {
     write_new_public_file(&output_dir.join("client-public.key"), public.as_bytes())?;
     println!("Client identity created.");
     println!("Public key: {public}");
-    println!("Private key file: {}/client-private.key", output_dir.display());
+    println!(
+        "Private key file: {}/client-private.key",
+        output_dir.display()
+    );
     println!("Private key was not printed. Keep the file private.");
     Ok(())
 }
 
 fn validate_server(path: &Path) -> Result<()> {
-    let input = fs::read_to_string(path)
-        .with_context(|| format!("cannot read {}", path.display()))?;
+    let input =
+        fs::read_to_string(path).with_context(|| format!("cannot read {}", path.display()))?;
     let config = ServerConfig::parse_toml(&input)?;
     println!(
         "Configuration is valid. Port: {}. Peers: {}. No key or endpoint values were printed.",
