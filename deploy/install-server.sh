@@ -77,8 +77,6 @@ forward-zone:
   forward-addr: 9.9.9.9@853#dns.quad9.net
 EOF
 unbound-checkconf
-systemctl enable --now unbound
-systemctl restart unbound
 
 cat > /etc/sysctl.d/90-raahat-vpn.conf <<'EOF'
 net.ipv4.ip_forward = 1
@@ -146,6 +144,9 @@ EOF
 chmod 600 "$CLIENT_CONF"
 
 systemctl enable --now wg-quick@wg0
+ip -4 addr show dev wg0 | grep -q "10.77.0.1/24" || die "WireGuard interface address did not appear."
+systemctl enable --now unbound
+systemctl restart unbound
 systemctl status --no-pager wg-quick@wg0 >/dev/null
 log "WireGuard server configured. Client config: $CLIENT_CONF"
 log "QR below contains a private key. Do not share or photograph it."
