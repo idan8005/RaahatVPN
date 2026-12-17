@@ -1,24 +1,12 @@
 use crate::{CoreError, CoreResult};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct PrivacyPolicy {
     pub traffic_logs: bool,
     pub dns_query_logs: bool,
     pub public_endpoint_logs: bool,
     pub payload_logs: bool,
     pub telemetry: bool,
-}
-
-impl Default for PrivacyPolicy {
-    fn default() -> Self {
-        Self {
-            traffic_logs: false,
-            dns_query_logs: false,
-            public_endpoint_logs: false,
-            payload_logs: false,
-            telemetry: false,
-        }
-    }
 }
 
 impl PrivacyPolicy {
