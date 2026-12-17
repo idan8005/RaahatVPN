@@ -1,59 +1,59 @@
-# Raahat VPN 0.0.3
+# Raahat VPN — Rust Core
 
-Raahat VPN is a free Windows WPF client that discovers public VPN Gate relays, probes endpoints, and connects through OpenVPN Community. WireGuard is not used.
+**Version:** 1.0.0-alpha.1  
+**Status:** early development; not a production VPN client yet.
 
-## Features
+Raahat VPN is open-source and self-hosted. The design separates the fast native WireGuard path from optional DPI-resistance transports. No mode is claimed to be undetectable.
 
-- Live VPN Gate public relay discovery.
-- Country, hostname, IP, protocol, port, source ping, measured TCP/ICMP latency, advertised speed, session count, uptime, and source score.
-- Manual selection and automatic mode that tries up to three ranked candidates and only reports success after the OpenVPN connection handshake completes.
-- Persian and English UI.
-- GitHub Releases update check, installer download, and SHA-256 verification.
-- GitHub Actions CI and tagged-release installer pipeline.
-- Self-contained win-x64 publishing; users do not need to install the .NET runtime separately.
+## First implementation slice
 
-## Requirements
+- Shared Rust core with configuration, identity, routing, transport and privacy policies.
+- X25519 key generation using BoringTun's key types; private key objects zeroize on drop and are never printed by `raahatctl keygen`.
+- Userspace WireGuard packet-processing wrapper using Cloudflare BoringTun 0.7.1. Platform TUN/UDP adapters are not connected yet.
+- Validation that prevents falsely labelling WireGuard or Shadowsocks 2022 as ML-KEM hybrid.
+- Ubuntu/Debian WireGuard bootstrap with nftables, Unbound DNS-over-TLS forwarding, IPv6 routed into tunnel but not forwarded publicly, optional BBR.
+- Unit tests for key handling, config validation, routing and transport policy.
 
-- Windows 10/11 x64.
-- OpenVPN Community installed. The app looks for `openvpn.exe` in the standard Program Files locations.
-- The application requests administrator privileges because it creates a system VPN tunnel and changes Windows network routes.
-- The Settings page can invoke winget to install the OpenVPN package. winget package catalog updates may lag behind the official upstream release; see https://community.openvpn.net/Downloads for the current official download.
+## Architecture
 
-The project targets .NET 11, the newest .NET release as of December 2026. It is an STS release; .NET 10 remains the LTS alternative. OpenVPN 2.7.10 was listed as the latest stable release on 18 December 2026.
+- **Fast mode:** WireGuard; BoringTun userspace library on client, Linux kernel WireGuard on server.
+- **Stealth mode:** separate transport adapter based on maintained sing-box/Xray components: VLESS + REALITY (X25519 + ML-KEM-768 only if both exact versions negotiate it) or Shadowsocks 2022. These are alternative transport engines, not fake wrappers around a WireGuard handshake.
+- **Shared policy:** routing, DNS, privacy defaults and configuration live in Rust.
+- **Platform adapters:** Windows Wintun/WFP; macOS/iOS NetworkExtension; Linux TUN/nftables; Android VpnService. Flutter UI is planned.
 
-## First GitHub setup
+## Build
 
-1. Extract the source ZIP on Windows.
-2. Double-click `Setup-GitHub.cmd`.
-3. If needed, the script installs Git and GitHub CLI with winget.
-4. Complete the GitHub CLI browser login.
-5. The script creates a public `RaahatVPN` repository under the authenticated account if it does not exist, pushes the source, and pushes tag `v0.0.3`.
-6. GitHub Actions builds `RaahatVPN-Setup.exe` and its `.sha256` checksum and publishes a Release.
+Install stable Rust using rustup:
 
-The script never force-pushes. It stops if the remote contains unrelated history rather than overwriting it.
-
-## Build locally
-
-Install the .NET 11 SDK and Inno Setup 6, then run:
-
-```powershell
-.\scripts\Build-Local.ps1 -BuildInstaller
+```bash
+cargo fmt --all -- --check
+cargo test --workspace
+cargo clippy --workspace --all-targets -- -D warnings
+cargo run -p raahatctl -- keygen --output-dir ./local-keys
+cargo run -p raahatctl -- validate-server --config config/server.example.toml
 ```
 
-## Publish a future version
+The sample configuration contains a placeholder public key and will be rejected until replaced by a real base64 32-byte public key.
 
-```powershell
-.\scripts\Publish-Release.ps1 -Version 0.0.4
+## First WireGuard server
+
+On a clean Ubuntu/Debian VPS:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/idan8005/RaahatVPN/v2-rust-core/deploy/install-server.sh -o install-raahat.sh
+sudo bash install-raahat.sh
 ```
 
-This updates project version metadata, commits, tags, and pushes. GitHub Actions builds and publishes the installer.
+The script asks for a public hostname/IP and UDP port, creates `/root/raahat-client.conf`, and displays a QR containing a client private key. Treat that QR as a secret. Open the UDP port in the VPS security group and review existing firewall rules before using a host with other services.
 
-## Notes and limitations
+This first installer is WireGuard-only. It does not install VLESS/REALITY or Shadowsocks.
 
-VPN Gate relays are operated by volunteers. Their speed, availability, ownership, and logging policies are not guaranteed. The displayed speed is source-reported, not an in-tunnel throughput test. TCP/ICMP reachability does not guarantee a successful VPN handshake. This version does not implement a full kill switch or guaranteed IPv6 leak protection. Do not use public relays for sensitive or confidential activity.
+## Threat model and current limitations
 
-The application sanitizes public profiles, uses VPN Gate's generic `vpn` credentials without saving them in settings, and removes temporary session files after disconnect/failure. The updater requires the installer and SHA-256 assets to be hosted under the configured GitHub repository's Release path. The checksum is downloaded from the same Release; it detects corruption but is not a substitute for an independently trusted publisher signature.
+The shared core defaults to no traffic/DNS/endpoint logs and no telemetry. This does not control logs held by the VPS provider, OS, hypervisor, DNS resolver or destination service. The ISP can still observe endpoint IP, timing and volume; DPI, active probing, traffic correlation and IP blocking can still identify or block a tunnel. Shadowsocks 2022 uses a PSK and does not provide forward secrecy. VLESS PQ mode is only PQ-hybrid when the negotiated transport explicitly uses X25519MLKEM768.
 
-## Delivery verification
+The alpha has no connected TUN adapter, no platform Kill Switch, no cross-platform GUI and no stealth transport sidecar. Domain routing is best-effort; apps with hard-coded DoH, ECH or direct IPs can bypass it. iOS app-scoped VPN policies differ from Android's user-selectable per-app list. Do not use this alpha as a leak-proof production VPN.
 
-This source package includes the WPF application, project files, logo, relay discovery and probing, OpenVPN process integration, updater, Inno Setup definition, GitHub setup scripts, and CI/release workflows. The current build environment did not include Windows or the .NET SDK, so a Windows executable/installer could not be compiled here. Run the first GitHub setup to trigger the Windows runner and verify the generated installer on a real Windows machine before considering the release production-ready.
+## Performance testing
+
+No speed or CPU figures are claimed yet. Compare direct, WireGuard and OpenVPN on the same client/VPS/region/MTU with three 60-second iperf3 runs, 100 RTT probes, UDP loss/jitter and pidstat CPU sampling. Add VLESS/REALITY and Shadowsocks once their adapters are integrated. Record OpenVPN DCO status.

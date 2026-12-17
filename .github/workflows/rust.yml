@@ -1,0 +1,30 @@
+name: Raahat VPN Rust Core
+
+on:
+  push:
+    branches: [ v2-rust-core ]
+  pull_request:
+    branches: [ v2-rust-core ]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo fmt --all -- --check
+      - run: cargo test --workspace
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Check server installer syntax
+        if: runner.os == 'Linux'
+        run: bash -n deploy/install-server.sh
