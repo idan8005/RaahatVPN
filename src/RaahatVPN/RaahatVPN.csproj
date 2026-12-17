@@ -5,14 +5,15 @@
     <UseWPF>true</UseWPF>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
+    <StartupObject>RaahatVPN.Program</StartupObject>
     <ApplicationIcon>Assets\raahat.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <AssemblyName>RaahatVPN</AssemblyName>
     <RootNamespace>RaahatVPN</RootNamespace>
-    <Version>0.0.4</Version>
-    <AssemblyVersion>0.0.4.0</AssemblyVersion>
-    <FileVersion>0.0.4.0</FileVersion>
-    <InformationalVersion>0.0.4</InformationalVersion>
+    <Version>0.0.5</Version>
+    <AssemblyVersion>0.0.5.0</AssemblyVersion>
+    <FileVersion>0.0.5.0</FileVersion>
+    <InformationalVersion>0.0.5</InformationalVersion>
     <Company>Raahat VPN</Company>
     <Product>Raahat VPN</Product>
     <Description>Free public VPN relay finder and OpenVPN client for Windows.</Description>

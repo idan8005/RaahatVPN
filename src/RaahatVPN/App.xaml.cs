@@ -7,6 +7,7 @@ public partial class App : Application
 {
     protected override void OnStartup(StartupEventArgs e)
     {
+        StartupLog.Write("App.OnStartup entered.");
         DispatcherUnhandledException += OnDispatcherUnhandledException;
         AppDomain.CurrentDomain.UnhandledException += (_, args) =>
             StartupLog.Write("AppDomain unhandled exception", args.ExceptionObject as Exception);
