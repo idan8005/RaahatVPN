@@ -1,6 +1,6 @@
 use std::{collections::HashSet, net::IpAddr};
 
-use base64::{engine::general_purpose::STANDARD, Engine as _};
+use base64::{Engine as _, engine::general_purpose::STANDARD};
 use ipnet::IpNet;
 use serde::{Deserialize, Serialize};
 
@@ -27,7 +27,9 @@ pub struct PeerConfig {
     pub allowed_ips: Vec<IpNet>,
 }
 
-fn default_mtu() -> u16 { 1380 }
+fn default_mtu() -> u16 {
+    1380
+}
 
 impl ServerConfig {
     pub fn parse_toml(input: &str) -> CoreResult<Self> {
@@ -38,10 +40,14 @@ impl ServerConfig {
 
     pub fn validate(&self) -> CoreResult<()> {
         if self.listen_port == 0 {
-            return Err(CoreError::InvalidConfig("listen_port must be between 1 and 65535".into()));
+            return Err(CoreError::InvalidConfig(
+                "listen_port must be between 1 and 65535".into(),
+            ));
         }
         if !(1280..=1500).contains(&self.mtu) {
-            return Err(CoreError::InvalidConfig("MTU must be between 1280 and 1500".into()));
+            return Err(CoreError::InvalidConfig(
+                "MTU must be between 1280 and 1500".into(),
+            ));
         }
         validate_endpoint(&self.public_endpoint)?;
 
@@ -51,10 +57,13 @@ impl ServerConfig {
             if peer.name.trim().is_empty() {
                 return Err(CoreError::InvalidConfig("peer name cannot be empty".into()));
             }
-            let key = STANDARD.decode(peer.public_key.trim())
-                .map_err(|_| CoreError::InvalidConfig("peer public key is not valid base64".into()))?;
+            let key = STANDARD.decode(peer.public_key.trim()).map_err(|_| {
+                CoreError::InvalidConfig("peer public key is not valid base64".into())
+            })?;
             if key.len() != 32 || key.iter().all(|byte| *byte == 0) {
-                return Err(CoreError::InvalidConfig("peer public key must be a non-zero 32-byte key".into()));
+                return Err(CoreError::InvalidConfig(
+                    "peer public key must be a non-zero 32-byte key".into(),
+                ));
             }
             if !public_keys.insert(peer.public_key.clone()) {
                 return Err(CoreError::InvalidConfig("duplicate peer public key".into()));
@@ -68,7 +77,9 @@ impl ServerConfig {
                     IpNet::V6(value) => value.prefix_len() == 0,
                 };
                 if is_default_route {
-                    return Err(CoreError::InvalidConfig("server-side peer must not claim a default route".into()));
+                    return Err(CoreError::InvalidConfig(
+                        "server-side peer must not claim a default route".into(),
+                    ));
                 }
             }
         }
@@ -79,14 +90,20 @@ impl ServerConfig {
 fn validate_endpoint(endpoint: &str) -> CoreResult<()> {
     let endpoint = endpoint.trim();
     if endpoint.is_empty() || endpoint.chars().any(char::is_whitespace) {
-        return Err(CoreError::InvalidConfig("public_endpoint is empty or contains whitespace".into()));
+        return Err(CoreError::InvalidConfig(
+            "public_endpoint is empty or contains whitespace".into(),
+        ));
     }
-    let (_, port) = endpoint.rsplit_once(':')
+    let (_, port) = endpoint
+        .rsplit_once(':')
         .ok_or_else(|| CoreError::InvalidConfig("public_endpoint must include a port".into()))?;
-    let port: u16 = port.parse()
+    let port: u16 = port
+        .parse()
         .map_err(|_| CoreError::InvalidConfig("public_endpoint port is invalid".into()))?;
     if port == 0 {
-        return Err(CoreError::InvalidConfig("public_endpoint port cannot be zero".into()));
+        return Err(CoreError::InvalidConfig(
+            "public_endpoint port cannot be zero".into(),
+        ));
     }
     Ok(())
 }
@@ -112,7 +129,9 @@ mod tests {
     }
 
     #[test]
-    fn valid_configuration_passes() { assert!(valid_config().validate().is_ok()); }
+    fn valid_configuration_passes() {
+        assert!(valid_config().validate().is_ok());
+    }
 
     #[test]
     fn invalid_port_is_rejected() {

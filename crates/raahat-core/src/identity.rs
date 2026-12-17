@@ -1,4 +1,4 @@
-use base64::{engine::general_purpose::STANDARD, Engine as _};
+use base64::{Engine as _, engine::general_purpose::STANDARD};
 use boringtun::x25519::{PublicKey, StaticSecret};
 use rand_core::OsRng;
 use zeroize::{Zeroize, Zeroizing};
@@ -19,7 +19,9 @@ impl KeyPair {
     }
 
     pub fn from_private_key_base64(encoded: &str) -> CoreResult<Self> {
-        let mut decoded = STANDARD.decode(encoded.trim()).map_err(|_| CoreError::InvalidKey)?;
+        let mut decoded = STANDARD
+            .decode(encoded.trim())
+            .map_err(|_| CoreError::InvalidKey)?;
         if decoded.len() != 32 {
             decoded.zeroize();
             return Err(CoreError::InvalidKey);

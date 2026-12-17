@@ -1,18 +1,29 @@
-use std::net::IpAddr;
+use crate::{CoreError, CoreResult};
 use boringtun::{
     noise::{Tunn, TunnResult},
     x25519::{PublicKey, StaticSecret},
 };
-use crate::{CoreError, CoreResult};
+use std::net::IpAddr;
 
 /// Owns one userspace WireGuard peer session. The platform must provide TUN and UDP I/O.
-pub struct WireGuardSession { tunnel: Tunn }
+pub struct WireGuardSession {
+    tunnel: Tunn,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum PacketOutcome { Network(Vec<u8>), Tunnel(Vec<u8>), Done }
+pub enum PacketOutcome {
+    Network(Vec<u8>),
+    Tunnel(Vec<u8>),
+    Done,
+}
 
 impl WireGuardSession {
-    pub fn new(local_private_key: StaticSecret, peer_public_key: [u8; 32], preshared_key: Option<[u8; 32]>, peer_index: u32) -> Self {
+    pub fn new(
+        local_private_key: StaticSecret,
+        peer_public_key: [u8; 32],
+        preshared_key: Option<[u8; 32]>,
+        peer_index: u32,
+    ) -> Self {
         let tunnel = Tunn::new(
             local_private_key,
             PublicKey::from(peer_public_key),
@@ -30,15 +41,23 @@ impl WireGuardSession {
             TunnResult::WriteToNetwork(packet) => Ok(PacketOutcome::Network(packet.to_vec())),
             TunnResult::Done => Ok(PacketOutcome::Done),
             TunnResult::Err(error) => Err(CoreError::WireGuard(format!("{error:?}"))),
-            _ => Err(CoreError::WireGuard("unexpected encapsulation result".into())),
+            _ => Err(CoreError::WireGuard(
+                "unexpected encapsulation result".into(),
+            )),
         }
     }
 
-    pub fn decapsulate(&mut self, source: Option<IpAddr>, datagram: &[u8]) -> CoreResult<PacketOutcome> {
+    pub fn decapsulate(
+        &mut self,
+        source: Option<IpAddr>,
+        datagram: &[u8],
+    ) -> CoreResult<PacketOutcome> {
         let mut output = vec![0u8; 65_535];
         match self.tunnel.decapsulate(source, datagram, &mut output) {
             TunnResult::WriteToNetwork(packet) => Ok(PacketOutcome::Network(packet.to_vec())),
-            TunnResult::WriteToTunnelV4(packet, _) | TunnResult::WriteToTunnelV6(packet, _) => Ok(PacketOutcome::Tunnel(packet.to_vec())),
+            TunnResult::WriteToTunnelV4(packet, _) | TunnResult::WriteToTunnelV6(packet, _) => {
+                Ok(PacketOutcome::Tunnel(packet.to_vec()))
+            }
             TunnResult::Done => Ok(PacketOutcome::Done),
             TunnResult::Err(error) => Err(CoreError::WireGuard(format!("{error:?}"))),
         }
