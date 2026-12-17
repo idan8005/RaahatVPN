@@ -1,0 +1,13 @@
+# Example only. Never put server private keys in this file.
+public_endpoint = "vpn.example.net:51820"
+listen_port = 51820
+interface_address = "10.77.0.1/24"
+dns_address = "10.77.0.1"
+mtu = 1380
+
+[[peers]]
+name = "laptop"
+# Must be a real base64-encoded, non-zero 32-byte WireGuard public key.
+public_key = "REPLACE_WITH_BASE64_32_BYTE_PUBLIC_KEY"
+assigned_address = "10.77.0.2/32"
+allowed_ips = ["10.77.0.2/32"]
