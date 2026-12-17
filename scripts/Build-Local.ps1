@@ -4,33 +4,88 @@ param(
     [string]$Configuration = 'Release',
     [string]$Runtime = 'win-x64'
 )
+
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $project = Join-Path $root 'src\RaahatVPN\RaahatVPN.csproj'
-$publish = Join-Path $root 'artifacts\publish'
+$artifacts = Join-Path $root 'artifacts'
+$publish = Join-Path $artifacts 'publish'
+$log = Join-Path $artifacts 'publish-local.log'
 
 if (-not (Get-Command dotnet -ErrorAction SilentlyContinue)) {
-    throw '.NET 11 SDK was not found. Install it from https://dotnet.microsoft.com/download/dotnet/11.0'
+    throw '.NET SDK was not found. Install .NET 11 SDK from https://dotnet.microsoft.com/download/dotnet/11.0'
 }
+if (-not (Test-Path $project)) {
+    throw "Project file was not found: $project"
+}
+
+$sdkText = (& dotnet --version 2>&1 | Out-String).Trim()
+$sdkExit = $LASTEXITCODE
+if ($sdkExit -ne 0 -or -not $sdkText) {
+    throw 'Unable to read the installed .NET SDK version. Run: dotnet --info'
+}
+try { $sdkVersion = [version]$sdkText } catch { throw "Unrecognized .NET SDK version: $sdkText" }
+if ($sdkVersion.Major -lt 11) {
+    throw "This project targets .NET 11. Installed SDK is $sdkText. Install .NET 11 SDK, then reopen PowerShell."
+}
+
+New-Item -ItemType Directory -Path $artifacts -Force | Out-Null
 if (Test-Path $publish) { Remove-Item $publish -Recurse -Force }
 New-Item -ItemType Directory -Path $publish -Force | Out-Null
 
-dotnet publish $project -c $Configuration -r $Runtime --self-contained true -o $publish `
-    -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=None
-if ($LASTEXITCODE -ne 0) { throw 'dotnet publish failed.' }
+Write-Host "Using .NET SDK $sdkText" -ForegroundColor Cyan
+Write-Host "Publishing $Runtime ($Configuration)..." -ForegroundColor Cyan
 
-Write-Host "Published application: $publish\RaahatVPN.exe" -ForegroundColor Green
+$publishArgs = @(
+    'publish', $project,
+    '-c', $Configuration,
+    '-r', $Runtime,
+    '--self-contained', 'true',
+    '-o', $publish,
+    '-p:PublishSingleFile=true',
+    '-p:IncludeNativeLibrariesForSelfExtract=true',
+    '-p:DebugType=None'
+)
+
+# Capture the complete compiler output so the real error is not hidden by a generic message.
+$publishOutput = & dotnet @publishArgs 2>&1
+$publishExitCode = $LASTEXITCODE
+$publishOutput | Out-File -FilePath $log -Encoding utf8
+$publishOutput | ForEach-Object { Write-Host $_ }
+
+if ($publishExitCode -ne 0) {
+    Write-Host ''
+    Write-Host "dotnet publish failed with exit code $publishExitCode." -ForegroundColor Red
+    Write-Host "Full diagnostic log: $log" -ForegroundColor Yellow
+    throw "dotnet publish failed. Open $log and share its contents."
+}
+
+$exePath = Join-Path $publish 'RaahatVPN.exe'
+if (-not (Test-Path $exePath)) {
+    throw "Publish returned success but the executable was not found: $exePath. Review $log"
+}
+
+Write-Host "Published application: $exePath" -ForegroundColor Green
+
 if ($BuildInstaller) {
-    New-Item -ItemType Directory -Path (Join-Path $root 'artifacts\installer') -Force | Out-Null
+    $installerDir = Join-Path $artifacts 'installer'
+    New-Item -ItemType Directory -Path $installerDir -Force | Out-Null
     [xml]$projectXml = Get-Content $project
     $version = [string]$projectXml.Project.PropertyGroup.Version
+
+    $programFilesX86 = [Environment]::GetFolderPath('ProgramFilesX86')
+    $programFiles = [Environment]::GetFolderPath('ProgramFiles')
     $isccCandidates = @(
-        (Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'),
-        (Join-Path $env:ProgramFiles 'Inno Setup 6\ISCC.exe')
+        (Join-Path $programFilesX86 'Inno Setup 6\ISCC.exe'),
+        (Join-Path $programFiles 'Inno Setup 6\ISCC.exe')
     )
     $iscc = $isccCandidates | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
-    if (-not $iscc) { throw 'Inno Setup 6 was not found. Install it from https://jrsoftware.org/isinfo.php' }
+    if (-not $iscc) {
+        throw 'Inno Setup 6 was not found. Install it from https://jrsoftware.org/isinfo.php'
+    }
+
     & $iscc "/DAppVersion=$version" (Join-Path $root 'installer\RaahatVPN.iss')
-    if ($LASTEXITCODE -ne 0) { throw 'Inno Setup failed.' }
-    Write-Host "Installer created in $root\artifacts\installer" -ForegroundColor Green
+    $installerExitCode = $LASTEXITCODE
+    if ($installerExitCode -ne 0) { throw "Inno Setup failed with exit code $installerExitCode." }
+    Write-Host "Installer created in $installerDir" -ForegroundColor Green
 }
