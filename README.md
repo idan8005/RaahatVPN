@@ -1,59 +1,76 @@
 # Raahat VPN — Rust Core
 
 **Version:** 1.0.0-alpha.1  
+**Branch:** `v2-rust-core`  
 **Status:** early development; not a production VPN client yet.
 
-Raahat VPN is open-source and self-hosted. The design separates the fast native WireGuard path from optional DPI-resistance transports. No mode is claimed to be undetectable.
+Raahat VPN is an open-source, self-hosted VPN project. It separates the fast native WireGuard path from optional DPI-resistance transports. No mode is claimed to be undetectable.
+
+## Architecture decisions
+
+- **Fast mode:** standard WireGuard. BoringTun 0.7.1 provides userspace packet processing in the Rust client core; the first server path uses Linux kernel WireGuard.
+- **Stealth mode:** a separate transport engine is planned for VLESS + REALITY, or Shadowsocks 2022. These are alternative transports, not fake wrappers around WireGuard.
+- **Post-quantum hybrid:** X25519 + ML-KEM-768 may be enabled only when the exact selected transport client and server versions negotiate the standardized hybrid group. WireGuard's PSK is not a KEM; Shadowsocks 2022 uses a provisioned PSK and does not negotiate ML-KEM.
+- **Shared implementation:** Rust handles identity, configuration validation, routing policy, transport policy and privacy defaults. UI is planned in Flutter; privileged networking remains native per platform.
 
 ## First implementation slice
 
-- Shared Rust core with configuration, identity, routing, transport and privacy policies.
-- X25519 key generation using BoringTun's key types; private key objects zeroize on drop and are never printed by `raahatctl keygen`.
-- Userspace WireGuard packet-processing wrapper using Cloudflare BoringTun 0.7.1. Platform TUN/UDP adapters are not connected yet.
-- Validation that prevents falsely labelling WireGuard or Shadowsocks 2022 as ML-KEM hybrid.
-- Ubuntu/Debian WireGuard bootstrap with nftables, Unbound DNS-over-TLS forwarding, IPv6 routed into tunnel but not forwarded publicly, optional BBR.
-- Unit tests for key handling, config validation, routing and transport policy.
+- Rust workspace and shared core.
+- X25519 key generation/loading, redacted debug output and zeroizing secret handling.
+- BoringTun WireGuard packet-processing wrapper. Platform TUN/UDP adapters are not yet connected.
+- Server configuration validation, route-policy validation and privacy-policy defaults.
+- CLI key generator and server configuration validator.
+- Ubuntu/Debian WireGuard-only bootstrap script using nftables, Unbound DNS-over-TLS forwarding and BBR when the kernel supports it.
+- Unit tests for identity, configuration, routing, transport-policy and privacy defaults.
 
-## Architecture
+## Build and test the Rust workspace
 
-- **Fast mode:** WireGuard; BoringTun userspace library on client, Linux kernel WireGuard on server.
-- **Stealth mode:** separate transport adapter based on maintained sing-box/Xray components: VLESS + REALITY (X25519 + ML-KEM-768 only if both exact versions negotiate it) or Shadowsocks 2022. These are alternative transport engines, not fake wrappers around a WireGuard handshake.
-- **Shared policy:** routing, DNS, privacy defaults and configuration live in Rust.
-- **Platform adapters:** Windows Wintun/WFP; macOS/iOS NetworkExtension; Linux TUN/nftables; Android VpnService. Flutter UI is planned.
+Install stable Rust with rustup, then run:
 
-## Build
-
-Install stable Rust using rustup:
-
-```bash
+~~~bash
 cargo fmt --all -- --check
 cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
 cargo run -p raahatctl -- keygen --output-dir ./local-keys
 cargo run -p raahatctl -- validate-server --config config/server.example.toml
-```
+~~~
 
-The sample configuration contains a placeholder public key and will be rejected until replaced by a real base64 32-byte public key.
+The example config contains a placeholder public key and is intentionally rejected until replaced with a real base64-encoded, non-zero 32-byte public key.
 
-## First WireGuard server
+## Install the first WireGuard server
 
-On a clean Ubuntu/Debian VPS:
+Run only on a clean Ubuntu or Debian VPS that you administer. The script changes networking/firewall configuration and requires root:
 
-```bash
+~~~bash
 curl -fsSL https://raw.githubusercontent.com/idan8005/RaahatVPN/v2-rust-core/deploy/install-server.sh -o install-raahat.sh
 sudo bash install-raahat.sh
-```
+~~~
 
-The script asks for a public hostname/IP and UDP port, creates `/root/raahat-client.conf`, and displays a QR containing a client private key. Treat that QR as a secret. Open the UDP port in the VPS security group and review existing firewall rules before using a host with other services.
+The script asks for a public hostname/IP and UDP port. It creates `/root/raahat-client.conf` and displays a QR containing the client private key. Treat that QR and config as secrets. Open the chosen UDP port in the VPS security group and review existing firewall rules before using a host with other services.
 
-This first installer is WireGuard-only. It does not install VLESS/REALITY or Shadowsocks.
+**This initial server script creates one WireGuard peer only.** It does not install VLESS/REALITY or Shadowsocks, nor does it install a client-side Kill Switch or any of the cross-platform clients.
 
-## Threat model and current limitations
+## Security limitations
 
-The shared core defaults to no traffic/DNS/endpoint logs and no telemetry. This does not control logs held by the VPS provider, OS, hypervisor, DNS resolver or destination service. The ISP can still observe endpoint IP, timing and volume; DPI, active probing, traffic correlation and IP blocking can still identify or block a tunnel. Shadowsocks 2022 uses a PSK and does not provide forward secrecy. VLESS PQ mode is only PQ-hybrid when the negotiated transport explicitly uses X25519MLKEM768.
+- The VPS provider can observe the connecting source IP, timing, traffic volume and server network activity. Application no-log cannot control provider-side metadata.
+- DPI resistance is not guaranteed. Traffic analysis, active probing and IP blocking remain possible.
+- DNS-over-TLS protects the Unbound-to-upstream hop; the resolver still sees query names.
+- Domain-based rules are best-effort and can be bypassed by hard-coded DoH, ECH or direct IPs.
+- Zeroization cannot erase copies made by the OS, kernel, swap, crash dumps or hardware.
+- The current alpha has no production TUN adapter, native Kill Switch, GUI, DNS client interception, stealth transport sidecar or mobile extension.
+- The iOS per-app VPN model differs from Android's consumer app allow/deny list.
 
-The alpha has no connected TUN adapter, no platform Kill Switch, no cross-platform GUI and no stealth transport sidecar. Domain routing is best-effort; apps with hard-coded DoH, ECH or direct IPs can bypass it. iOS app-scoped VPN policies differ from Android's user-selectable per-app list. Do not use this alpha as a leak-proof production VPN.
+Do not use this alpha as a leak-proof production VPN.
 
-## Performance testing
+## Performance
 
-No speed or CPU figures are claimed yet. Compare direct, WireGuard and OpenVPN on the same client/VPS/region/MTU with three 60-second iperf3 runs, 100 RTT probes, UDP loss/jitter and pidstat CPU sampling. Add VLESS/REALITY and Shadowsocks once their adapters are integrated. Record OpenVPN DCO status.
+No speed, latency or CPU figures are claimed yet. The same VPS, client, route, MTU and time window must be used for direct, WireGuard and OpenVPN tests. See [docs/PERFORMANCE.md](docs/PERFORMANCE.md).
+
+## Documents
+
+- [Architecture](docs/ARCHITECTURE.md)
+- [Threat Model](docs/THREAT-MODEL.md)
+- [Transport and key-exchange matrix](docs/PROTOCOLS.md)
+- [Performance test plan](docs/PERFORMANCE.md)
+- [Client platform status](clients/README.md)
+- [Implementation status](docs/STATUS.md)
