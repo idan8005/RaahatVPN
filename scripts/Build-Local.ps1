@@ -34,7 +34,7 @@ if (Test-Path $publish) { Remove-Item $publish -Recurse -Force }
 New-Item -ItemType Directory -Path $publish -Force | Out-Null
 
 Write-Host "Using .NET SDK $sdkText" -ForegroundColor Cyan
-Write-Host "Publishing $Runtime ($Configuration)..." -ForegroundColor Cyan
+Write-Host "Publishing self-contained $Runtime folder ($Configuration)..." -ForegroundColor Cyan
 
 $publishArgs = @(
     'publish', $project,
@@ -42,12 +42,9 @@ $publishArgs = @(
     '-r', $Runtime,
     '--self-contained', 'true',
     '-o', $publish,
-    '-p:PublishSingleFile=true',
-    '-p:IncludeNativeLibrariesForSelfExtract=true',
     '-p:DebugType=None'
 )
 
-# Capture the complete compiler output so the real error is not hidden by a generic message.
 $publishOutput = & dotnet @publishArgs 2>&1
 $publishExitCode = $LASTEXITCODE
 $publishOutput | Out-File -FilePath $log -Encoding utf8
@@ -64,8 +61,15 @@ $exePath = Join-Path $publish 'RaahatVPN.exe'
 if (-not (Test-Path $exePath)) {
     throw "Publish returned success but the executable was not found: $exePath. Review $log"
 }
+$required = @('DirectWriteForwarder.dll','PresentationNative_cor3.dll','wpfgfx_cor3.dll')
+foreach ($name in $required) {
+    if (-not (Test-Path (Join-Path $publish $name))) {
+        throw "Required WPF runtime file is missing: $name"
+    }
+}
 
-Write-Host "Published application: $exePath" -ForegroundColor Green
+Write-Host "Published application folder: $publish" -ForegroundColor Green
+Write-Host "Run the app using: $exePath" -ForegroundColor Cyan
 
 if ($BuildInstaller) {
     $installerDir = Join-Path $artifacts 'installer'

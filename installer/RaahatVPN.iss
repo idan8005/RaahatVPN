@@ -1,6 +1,6 @@
 #define AppName "Raahat VPN"
 #ifndef AppVersion
-  #define AppVersion "0.0.3"
+  #define AppVersion "0.0.5"
 #endif
 #define AppPublisher "Raahat VPN"
 #define AppExeName "RaahatVPN.exe"
@@ -36,7 +36,7 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "Additional icons:"; Flags: unchecked
 
 [Files]
-Source: "..\artifacts\publish\RaahatVPN.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\artifacts\publish\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
 Name: "{autoprograms}\Raahat VPN"; Filename: "{app}\{#AppExeName}"

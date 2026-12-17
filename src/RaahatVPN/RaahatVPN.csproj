@@ -19,10 +19,8 @@
     <Description>Free public VPN relay finder and OpenVPN client for Windows.</Description>
     <Authors>Raahat VPN</Authors>
     <Copyright>Copyright © Raahat VPN</Copyright>
-    <PublishSingleFile>true</PublishSingleFile>
     <SelfContained>true</SelfContained>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
-    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
   </PropertyGroup>
   <ItemGroup>

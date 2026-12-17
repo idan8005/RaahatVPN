@@ -18,11 +18,15 @@ jobs:
         uses: actions/setup-dotnet@v5
         with:
           dotnet-version: 11.0.x
-      - name: Publish self-contained Windows app
+      - name: Publish self-contained Windows app folder
         shell: pwsh
         run: |
-          dotnet publish src/RaahatVPN/RaahatVPN.csproj --configuration Release --runtime win-x64 --self-contained true --output artifacts/publish -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
+          dotnet publish src/RaahatVPN/RaahatVPN.csproj --configuration Release --runtime win-x64 --self-contained true --output artifacts/publish
           if ($LASTEXITCODE -ne 0) { throw 'dotnet publish failed' }
+          $required = @('RaahatVPN.exe','DirectWriteForwarder.dll','PresentationNative_cor3.dll','wpfgfx_cor3.dll')
+          foreach ($name in $required) {
+            if (-not (Test-Path (Join-Path 'artifacts/publish' $name))) { throw "Required WPF runtime file is missing: $name" }
+          }
       - name: Install Inno Setup
         shell: pwsh
         run: |
