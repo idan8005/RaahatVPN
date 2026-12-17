@@ -25,6 +25,29 @@ jobs:
         run: dotnet build src/RaahatVPN/RaahatVPN.csproj --configuration Release --no-restore
       - name: Publish self-contained app
         run: dotnet publish src/RaahatVPN/RaahatVPN.csproj --configuration Release --runtime win-x64 --self-contained true --output artifacts/publish -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
+      - name: Smoke test WPF startup
+        shell: pwsh
+        run: |
+          $exe = (Resolve-Path 'artifacts/publish/RaahatVPN.exe').Path
+          $log = Join-Path $env:LOCALAPPDATA 'RaahatVPN\Logs\startup.log'
+          if (Test-Path $log) { Remove-Item $log -Force }
+          $process = Start-Process -FilePath $exe -PassThru
+          Start-Sleep -Seconds 10
+          $process.Refresh()
+          if ($process.HasExited) {
+            if (Test-Path $log) { Get-Content $log }
+            throw "RaahatVPN exited during startup. Exit code: $($process.ExitCode)"
+          }
+          if (Test-Path $log) {
+            $startupLog = Get-Content $log -Raw
+            if ($startupLog -match 'Fatal error while creating the main window|Unhandled WPF dispatcher exception|AppDomain unhandled exception') {
+              Get-Content $log
+              Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
+              throw 'RaahatVPN logged a startup exception.'
+            }
+          }
+          Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
+          Write-Host 'WPF startup smoke test passed.'
       - name: Upload portable build
         uses: actions/upload-artifact@v4
         with:
