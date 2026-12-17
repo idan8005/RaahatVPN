@@ -1,0 +1,33 @@
+name: Windows CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Install .NET 11 SDK
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 11.0.x
+      - name: Restore
+        run: dotnet restore src/RaahatVPN/RaahatVPN.csproj
+      - name: Build
+        run: dotnet build src/RaahatVPN/RaahatVPN.csproj --configuration Release --no-restore
+      - name: Publish self-contained app
+        run: dotnet publish src/RaahatVPN/RaahatVPN.csproj --configuration Release --runtime win-x64 --self-contained true --output artifacts/publish -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
+      - name: Upload portable build
+        uses: actions/upload-artifact@v4
+        with:
+          name: RaahatVPN-win-x64
+          path: artifacts/publish/RaahatVPN.exe
+          if-no-files-found: error

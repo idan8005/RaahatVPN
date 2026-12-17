@@ -1,0 +1,54 @@
+name: Build and publish Windows release
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Install .NET 11 SDK
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 11.0.x
+      - name: Publish self-contained Windows app
+        shell: pwsh
+        run: |
+          dotnet publish src/RaahatVPN/RaahatVPN.csproj --configuration Release --runtime win-x64 --self-contained true --output artifacts/publish -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
+          if ($LASTEXITCODE -ne 0) { throw 'dotnet publish failed' }
+      - name: Install Inno Setup
+        shell: pwsh
+        run: |
+          choco install innosetup --yes --no-progress
+          if ($LASTEXITCODE -ne 0) { throw 'Inno Setup installation failed' }
+      - name: Build installer
+        shell: pwsh
+        run: |
+          $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+          if (-not (Test-Path $iscc)) { throw "ISCC.exe not found: $iscc" }
+          New-Item -ItemType Directory -Force -Path artifacts/installer | Out-Null
+          $version = $env:GITHUB_REF_NAME.TrimStart('v')
+          & $iscc "/DAppVersion=$version" installer/RaahatVPN.iss
+          if ($LASTEXITCODE -ne 0) { throw 'Inno Setup failed' }
+      - name: Create SHA-256 file
+        shell: pwsh
+        run: |
+          $exe = 'artifacts/installer/RaahatVPN-Setup.exe'
+          if (-not (Test-Path $exe)) { throw 'Installer output is missing' }
+          $hash = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  RaahatVPN-Setup.exe" | Set-Content 'artifacts/installer/RaahatVPN-Setup.exe.sha256' -Encoding ascii
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            artifacts/installer/RaahatVPN-Setup.exe
+            artifacts/installer/RaahatVPN-Setup.exe.sha256
+          generate_release_notes: true
+          fail_on_unmatched_files: true

@@ -1,0 +1,148 @@
+<Window x:Class="RaahatVPN.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="راحت VPN" Height="850" Width="1260" MinHeight="700" MinWidth="1000"
+        WindowStartupLocation="CenterScreen" Background="{StaticResource WindowBackground}"
+        FlowDirection="RightToLeft" Loaded="Window_Loaded" Closing="Window_Closing">
+    <Grid Margin="22">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <Border Grid.Row="0" Background="#102A43" CornerRadius="16" Padding="18" Margin="0,0,0,14">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <Image Grid.Column="0" Width="58" Height="58" Margin="0,0,16,0"
+                       Source="pack://application:,,,/Assets/raahat-logo.png" Stretch="Uniform" />
+                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                    <TextBlock x:Name="AppTitleText" Text="راحت VPN" Foreground="White" FontSize="25" FontWeight="Bold" />
+                    <TextBlock x:Name="AppSubtitleText" Text="پیدا کردن و اتصال به سرورهای عمومی رایگان" Foreground="#B9D7EA" FontSize="12" Margin="0,3,0,0" />
+                </StackPanel>
+                <StackPanel Grid.Column="2" VerticalAlignment="Center" HorizontalAlignment="Center" Margin="12,0">
+                    <TextBlock Text="نسخه" Foreground="#B9D7EA" HorizontalAlignment="Center" FontSize="11" />
+                    <TextBlock x:Name="HeaderVersionText" Text="0.0.3" Foreground="White" FontSize="17" FontWeight="Bold" HorizontalAlignment="Center" />
+                </StackPanel>
+                <Button x:Name="LanguageButton" Grid.Column="3" Content="English" Background="#244A67" Foreground="White" VerticalAlignment="Center" Click="LanguageButton_Click" />
+            </Grid>
+        </Border>
+
+        <TabControl Grid.Row="1" x:Name="MainTabs" Background="Transparent" BorderThickness="0">
+            <TabItem x:Name="ServersTab" Header="سرورها">
+                <Grid Margin="0,12,0,0">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <Grid Grid.Row="0" Margin="0,0,0,10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBox x:Name="SearchBox" Width="240" Height="38" Margin="0,0,8,0"
+                                     TextChanged="SearchBox_TextChanged" ToolTip="جست‌وجوی کشور یا IP" />
+                            <Button x:Name="RefreshButton" Content="به‌روزرسانی فهرست" Background="#E2EAF3" Click="RefreshButton_Click" />
+                            <Button x:Name="AutoConnectButton" Content="اتصال خودکار به بهترین" Background="#087CC1" Foreground="White" Click="AutoConnectButton_Click" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Button x:Name="ConnectButton" Content="اتصال به سرور انتخابی" Background="#0E9F6E" Foreground="White" Click="ConnectButton_Click" />
+                            <Button x:Name="DisconnectButton" Content="قطع اتصال" Background="#FDE8E7" Foreground="#B42318" Click="DisconnectButton_Click" IsEnabled="False" />
+                        </StackPanel>
+                    </Grid>
+
+                    <Border Grid.Row="1" Background="White" CornerRadius="12" Padding="4" BorderBrush="#E2E8F0" BorderThickness="1">
+                        <DataGrid x:Name="ServerGrid" AutoGenerateColumns="False" IsReadOnly="True"
+                                  CanUserAddRows="False" CanUserDeleteRows="False" SelectionMode="Single"
+                                  HeadersVisibility="Column" GridLinesVisibility="Horizontal"
+                                  BorderThickness="0" Background="White" RowHeaderWidth="0"
+                                  SelectionUnit="FullRow" CanUserSortColumns="True">
+                            <DataGrid.Columns>
+                                <DataGridTextColumn Header="کشور" Binding="{Binding Country}" Width="1.25*" />
+                                <DataGridTextColumn Header="نام / میزبان" Binding="{Binding DisplayName}" Width="1.25*" />
+                                <DataGridTextColumn Header="IP" Binding="{Binding IpAddress}" Width="1.1*" />
+                                <DataGridTextColumn Header="پروتکل" Binding="{Binding Protocol}" Width="0.65*" />
+                                <DataGridTextColumn Header="پورت" Binding="{Binding Port}" Width="0.55*" />
+                                <DataGridTextColumn Header="پینگ واقعی" Binding="{Binding MeasuredLatencyText}" Width="0.8*" />
+                                <DataGridTextColumn Header="پینگ منبع" Binding="{Binding SourcePingText}" Width="0.75*" />
+                                <DataGridTextColumn Header="سرعت اعلامی" Binding="{Binding SpeedText}" Width="0.9*" />
+                                <DataGridTextColumn Header="کاربران" Binding="{Binding SessionsText}" Width="0.65*" />
+                                <DataGridTextColumn Header="مدت فعالیت" Binding="{Binding UptimeText}" Width="0.75*" />
+                                <DataGridTextColumn Header="امتیاز منبع" Binding="{Binding ScoreText}" Width="0.75*" />
+                                <DataGridTextColumn Header="وضعیت بررسی" Binding="{Binding ProbeStatus}" Width="1.05*" />
+                            </DataGrid.Columns>
+                        </DataGrid>
+                    </Border>
+
+                    <Grid Grid.Row="2" Margin="2,10,2,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock x:Name="ListStatusText" Text="برای دریافت فهرست سرورها، روی «به‌روزرسانی فهرست» کلیک کنید." Foreground="#64748B" VerticalAlignment="Center" />
+                        <TextBlock x:Name="ConnectionStatusText" Grid.Column="1" Text="● قطع" Foreground="#B42318" FontWeight="Bold" VerticalAlignment="Center" />
+                    </Grid>
+                </Grid>
+            </TabItem>
+
+            <TabItem x:Name="SettingsTab" Header="تنظیمات">
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <StackPanel Margin="18" MaxWidth="850" HorizontalAlignment="Right">
+                        <TextBlock x:Name="SettingsTitleText" Text="تنظیمات برنامه" FontSize="23" FontWeight="Bold" Foreground="#102A43" Margin="0,0,0,14" />
+                        <Border Background="White" CornerRadius="12" Padding="18" Margin="0,0,0,12">
+                            <StackPanel>
+                                <TextBlock x:Name="GitHubLabelText" Text="مخزن GitHub برای دریافت به‌روزرسانی" FontWeight="SemiBold" FontSize="14" />
+                                <TextBlock Text="فرمت: owner/repository — نمونه: idan8005/RaahatVPN" Foreground="#64748B" FontSize="12" Margin="0,5,0,8" />
+                                <TextBox x:Name="RepositoryTextBox" Width="360" HorizontalAlignment="Right" />
+                                <CheckBox x:Name="AutoRefreshCheckBox" Content="هنگام اجرای برنامه، فهرست سرورها به‌روزرسانی شود" IsChecked="True" Margin="0,14,0,0" />
+                                <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                                    <Button x:Name="SaveSettingsButton" Content="ذخیره تنظیمات" Background="#087CC1" Foreground="White" Click="SaveSettingsButton_Click" />
+                                    <Button x:Name="CheckUpdateButton" Content="بررسی به‌روزرسانی برنامه" Click="CheckUpdateButton_Click" />
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+
+                        <Border Background="White" CornerRadius="12" Padding="18" Margin="0,0,0,12">
+                            <StackPanel>
+                                <TextBlock x:Name="OpenVpnTitleText" Text="موتور اتصال OpenVPN" FontWeight="SemiBold" FontSize="14" />
+                                <TextBlock x:Name="OpenVpnDescText" Text="برای ایجاد تونل VPN باید OpenVPN Community روی ویندوز نصب باشد. برنامه از WireGuard استفاده نمی‌کند." TextWrapping="Wrap" Foreground="#64748B" Margin="0,6,0,10" />
+                                <StackPanel Orientation="Horizontal">
+                                    <Button x:Name="InstallOpenVpnButton" Content="نصب OpenVPN با winget" Background="#E2EAF3" Click="InstallOpenVpnButton_Click" />
+                                    <Button x:Name="OpenVpnSiteButton" Content="صفحهٔ رسمی دانلود" Click="OpenVpnSiteButton_Click" />
+                                </StackPanel>
+                                <TextBlock Text="نسخهٔ نصب‌شده باید از ناشر رسمی OpenVPN باشد. نسخهٔ فعلی پایدار را از سایت رسمی بررسی کنید." FontSize="11" Foreground="#64748B" TextWrapping="Wrap" Margin="0,6,0,0" />
+                            </StackPanel>
+                        </Border>
+
+                        <Border Background="#FFF8E7" CornerRadius="12" Padding="18">
+                            <StackPanel>
+                                <TextBlock Text="نکات امنیتی و محدودیت‌ها" FontWeight="Bold" Foreground="#8A4B08" FontSize="14" />
+                                <TextBlock TextWrapping="Wrap" Foreground="#7C4A03" Margin="0,8,0,0" Text="سرورهای رایگان VPN Gate توسط داوطلبان اداره می‌شوند. سرعت و حریم خصوصی تضمین‌شده نیست. پینگ یا سرعت اعلام‌شده تضمین‌کنندهٔ اتصال نیست. این نسخه Kill Switch کامل و محافظت تضمین‌شده از IPv6 ندارد. هنگام استفاده از سرور عمومی، اطلاعات بانکی و محرمانه وارد نکنید." />
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+        </TabControl>
+
+        <Border Grid.Row="2" Background="#102A43" CornerRadius="10" Padding="10" Margin="0,12,0,0">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock x:Name="FooterStatusText" Text="آماده" Foreground="#B9D7EA" VerticalAlignment="Center" Margin="4,0,12,0" />
+                <TextBlock Grid.Column="1" x:Name="FooterInfoText" Text="منبع سرورها: VPN Gate  |  تونل: OpenVPN Community" Foreground="#B9D7EA" VerticalAlignment="Center" />
+                <TextBlock Grid.Column="2" x:Name="FooterVersionText" Text="راحت VPN 0.0.3" Foreground="White" FontWeight="SemiBold" VerticalAlignment="Center" />
+            </Grid>
+        </Border>
+    </Grid>
+</Window>
