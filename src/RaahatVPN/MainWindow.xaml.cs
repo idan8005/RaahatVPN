@@ -549,7 +549,7 @@ public partial class MainWindow : Window
         Focus();
     }
 
-remove unused menu handler    private async void Window_Closing(object? sender, CancelEventArgs e)
+    private async void Window_Closing(object? sender, CancelEventArgs e)
     {
         if (_allowClose) return;
         e.Cancel = true;
