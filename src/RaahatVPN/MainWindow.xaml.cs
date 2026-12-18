@@ -48,7 +48,7 @@ public partial class MainWindow : Window
         ServerGrid.ItemsSource = _servers;
         _serverView = CollectionViewSource.GetDefaultView(_servers);
         _serverView.Filter = FilterServer;
-        var appVersion = typeof(MainWindow).Assembly.GetName().Version?.ToString(3) ?? "0.1.0";
+        var appVersion = typeof(MainWindow).Assembly.GetName().Version?.ToString(3) ?? "0.1.4";
         HeaderVersionText.Text = appVersion;
         FooterVersionText.Text = $"راحت VPN {appVersion}";
         _openVpn.LogReceived += OnVpnLog;
@@ -86,16 +86,17 @@ public partial class MainWindow : Window
                 .OrderBy(server => server.RestrictedNetworkPriority)
                 .ThenByDescending(server => server.Score)
                 .ThenByDescending(server => server.SpeedBitsPerSecond)
+                .Take(12)
                 .ToArray();
 
             ListStatusText.Text =
-                $"{candidates.Length:N0} سرور یکتا دریافت شد؛ در حال آزمایش واقعی handshake و احراز هویت OpenVPN…";
-            FooterStatusText.Text = "سرورهای مرده و پروفایل‌های نامعتبر از فهرست حذف خواهند شد.";
+                $"{candidates.Length:N0} سرور یکتا دریافت شد؛ در حال بررسی سریع ۱۲ گزینهٔ برتر OpenVPN…";
+            FooterStatusText.Text = "فقط گزینه‌هایی نمایش داده می‌شوند که آزمون سریع OpenVPN را پاسخ دهند.";
 
             var verified = await _probe.ValidateManyAsync(
                 candidates,
-                maxConcurrency: 16,
-                perServerTimeout: TimeSpan.FromSeconds(9),
+                maxConcurrency: 12,
+                perServerTimeout: TimeSpan.FromSeconds(4.5),
                 progress: (done, total, server) =>
                 {
                     Dispatcher.BeginInvoke(new Action(() =>
@@ -122,7 +123,7 @@ public partial class MainWindow : Window
                 $"{verified.Count:N0} سرور از {candidates.Length:N0} سرور دریافت‌شده آزمون OpenVPN را با موفقیت گذراندند{failedSources}.";
             FooterStatusText.Text = verified.Count == 0
                 ? "هیچ سرور فعالی پیدا نشد؛ فهرست را دوباره تازه کنید."
-                : "فقط سرورهایی که handshake واقعی OpenVPN داشتند نمایش داده می‌شوند.";
+                : "فقط سرورهایی نمایش داده می‌شوند که آزمون سریع OpenVPN را گذرانده‌اند؛ اینترنت نهایی هنگام اتصال بررسی می‌شود.";
         }
         catch (Exception ex)
         {
@@ -189,11 +190,12 @@ public partial class MainWindow : Window
             .ThenBy(server => server.MeasuredLatencyMs ?? int.MaxValue)
             .ThenByDescending(server => server.SpeedBitsPerSecond)
             .ThenByDescending(server => server.Score)
+            .Take(4)
             .ToArray();
 
         _isConnecting = true;
         SetBusy(true,
-            $"اتصال خودکار: {candidates.Length:N0} سرور معتبر در صف آزمایش؛ برای لغو «قطع اتصال» را بزنید.");
+            $"اتصال خودکار: حداکثر {candidates.Length:N0} گزینهٔ سریع بررسی می‌شود؛ برای لغو «قطع اتصال» را بزنید.");
         var attempted = 0;
         Exception? lastError = null;
         try
@@ -208,7 +210,7 @@ public partial class MainWindow : Window
                 try
                 {
                     await _openVpn.ConnectAsync(
-                        server, connectionTimeout: TimeSpan.FromSeconds(20));
+                        server, connectionTimeout: TimeSpan.FromSeconds(10));
                     ServerGrid.SelectedItem = server;
                     ListStatusText.Text = $"اتصال اینترنت تأیید شد؛ متصل به {server.Country} — {server.IpAddress}.";
                     FooterStatusText.Text = "VPN متصل است.";
@@ -237,7 +239,7 @@ public partial class MainWindow : Window
             else if (!_shutdownInProgress)
             {
                 MessageBox.Show(this,
-                    $"تمام {attempted:N0} سرور معتبر بررسی شدند، اما هیچ‌کدام اینترنت پایدار داخل تونل ندادند.\n" +
+                    $"از {attempted:N0} گزینهٔ سریع امتحان‌شده، هیچ‌کدام اینترنت داخل تونل ندادند.\n" +
                     $"{lastError?.Message ?? "سرور دیگری در فهرست باقی نمانده است."}",
                     "اتصال خودکار ناموفق", MessageBoxButton.OK, MessageBoxImage.Warning);
             }
@@ -253,7 +255,7 @@ public partial class MainWindow : Window
     {
         if (_busy || _isConnected || _isConnecting || _isDisconnecting || _shutdownInProgress) return;
         _isConnecting = true;
-        SetBusy(true, "در حال برقراری تونل OpenVPN… برای لغو، «قطع اتصال» را بزنید.");
+        SetBusy(true, "در حال اتصال OpenVPN؛ حداکثر ۱۸ ثانیه… برای لغو «قطع اتصال» را بزنید.");
         try
         {
             await _openVpn.ConnectAsync(server);
@@ -621,9 +623,9 @@ public partial class MainWindow : Window
 
     private void RestoreWindow()
     {
+        ShowInTaskbar = true;
         if (!IsVisible) Show();
-        if (WindowState == WindowState.Minimized)
-            WindowState = WindowState.Normal;
+        WindowState = WindowState.Normal;
         Activate();
         Topmost = true;
         Topmost = false;
@@ -634,18 +636,18 @@ public partial class MainWindow : Window
     {
         if (_allowClose) return;
 
-        // The X button minimizes to the taskbar instead of terminating the application.
-        // Full exit is available explicitly from the notification-area menu.
+        // The X button hides the window completely from the taskbar.
+        // The app and VPN stay alive in the Windows notification area.
         if (!_exitRequested)
         {
             e.Cancel = true;
-            WindowState = WindowState.Minimized;
-            ShowInTaskbar = true;
+            ShowInTaskbar = false;
+            Hide();
             _trayIcon?.ShowBalloonTip(
                 1200, "Raahat VPN",
                 _isEnglish
-                    ? "The application is still running. Use the tray menu to exit."
-                    : "برنامه همچنان فعال است؛ برای خروج کامل از منوی آیکون کنار ساعت استفاده کنید.",
+                    ? "Raahat VPN is still running in the notification area."
+                    : "راحت VPN در قسمت آیکون‌های کنار ساعت همچنان فعال است.",
                 Forms.ToolTipIcon.Info);
             return;
         }

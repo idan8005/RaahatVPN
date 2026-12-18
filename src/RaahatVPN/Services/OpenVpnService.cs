@@ -140,18 +140,19 @@ public sealed class OpenVpnService : IAsyncDisposable
             _process.BeginErrorReadLine();
             LogReceived?.Invoke($"در حال اتصال به {server.Country} — {server.IpAddress}:{server.Port} ({server.Protocol.ToUpperInvariant()})");
 
-            using var timeout = new CancellationTokenSource(connectionTimeout ?? TimeSpan.FromSeconds(45));
+            var maximumConnectionTime = connectionTimeout ?? TimeSpan.FromSeconds(18);
+            using var timeout = new CancellationTokenSource(maximumConnectionTime);
             using var attempt = CancellationTokenSource.CreateLinkedTokenSource(connectToken, timeout.Token);
             try
             {
                 await _connected.Task.WaitAsync(attempt.Token);
-                LogReceived?.Invoke("تونل برقرار شد؛ در حال بررسی دسترسی واقعی به اینترنت…");
-                await VerifyTunnelInternetAsync(connectToken);
+                LogReceived?.Invoke("تونل برقرار شد؛ در حال بررسی سریع اینترنت داخل تونل…");
+                await VerifyTunnelInternetAsync(attempt.Token);
             }
             catch (OperationCanceledException) when (timeout.IsCancellationRequested && !connectToken.IsCancellationRequested)
             {
                 await StopProcessAsync();
-                throw new TimeoutException($"در {((connectionTimeout ?? TimeSpan.FromSeconds(45)).TotalSeconds):0} ثانیه اتصال برقرار نشد. سرور دیگری را امتحان کنید.");
+                throw new TimeoutException($"اتصال در مهلت {maximumConnectionTime.TotalSeconds:0} ثانیه تکمیل نشد. سرور بعدی را امتحان کنید.");
             }
             catch
             {
@@ -214,7 +215,7 @@ public sealed class OpenVpnService : IAsyncDisposable
 
         try
         {
-            await File.WriteAllTextAsync(authPath, "vpn\\nvpn\\n", new UTF8Encoding(false), cancellationToken);
+            await File.WriteAllTextAsync(authPath, "vpn\nvpn\n", new UTF8Encoding(false), cancellationToken);
             await File.WriteAllTextAsync(passwordPath, managementPassword + Environment.NewLine,
                 new UTF8Encoding(false), cancellationToken);
             var profile = BuildSafeProfile(server, authPath, probeOnly: true);
@@ -272,32 +273,15 @@ public sealed class OpenVpnService : IAsyncDisposable
         {
             if (process is not null)
             {
+                // Probe sessions use dev null + route-nopull, so they never own the
+                // machine's VPN route. Stop them immediately instead of waiting on
+                // a management socket that can add several seconds per dead relay.
                 try
                 {
                     if (!process.HasExited)
                     {
-                        var stopped = false;
-                        for (var retry = 0; retry < 4 && !stopped; retry++)
-                        {
-                            stopped = await TrySendManagementSignalAsync(
-                                managementPort, managementPassword, CancellationToken.None);
-                            if (!stopped) await Task.Delay(150);
-                        }
-
-                        if (stopped)
-                        {
-                            try { await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(3)); }
-                            catch (TimeoutException)
-                            {
-                                if (!process.HasExited) process.Kill(entireProcessTree: true);
-                                await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(3));
-                            }
-                        }
-                        else
-                        {
-                            process.Kill(entireProcessTree: true);
-                            await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(3));
-                        }
+                        process.Kill(entireProcessTree: true);
+                        await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(2));
                     }
                 }
                 catch
@@ -305,7 +289,6 @@ public sealed class OpenVpnService : IAsyncDisposable
                     try
                     {
                         if (!process.HasExited) process.Kill(entireProcessTree: true);
-                        await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(3));
                     }
                     catch { }
                 }
@@ -353,7 +336,6 @@ public sealed class OpenVpnService : IAsyncDisposable
 
         bool inBlock = false;
         bool hasCaBlock = false;
-        bool hasDns = false;
         string? currentBlock = null;
         foreach (var rawLine in decoded.Replace("\r", "").Split('\n'))
         {
@@ -392,19 +374,10 @@ public sealed class OpenVpnService : IAsyncDisposable
             var parts = line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
             if (parts.Length == 0) continue;
 
-            // Only accept a single valid IPv4 DNS address from a public profile.
+            // Do not trust DNS servers announced by anonymous public relays.
+            // The full-tunnel profile below installs known public resolvers instead.
             if (parts[0].Equals("dhcp-option", StringComparison.OrdinalIgnoreCase))
-            {
-                if (parts.Length == 3 &&
-                    parts[1].Equals("DNS", StringComparison.OrdinalIgnoreCase) &&
-                    IPAddress.TryParse(parts[2], out var dnsAddress) &&
-                    dnsAddress.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork)
-                {
-                    output.AppendLine($"dhcp-option DNS {dnsAddress}");
-                    hasDns = true;
-                }
                 continue;
-            }
 
             if (AllowedDirectives.Contains(parts[0]))
             {
@@ -432,11 +405,8 @@ public sealed class OpenVpnService : IAsyncDisposable
         else
         {
             output.AppendLine("redirect-gateway def1");
-            if (!hasDns)
-            {
-                output.AppendLine("dhcp-option DNS 1.1.1.1");
-                output.AppendLine("dhcp-option DNS 8.8.8.8");
-            }
+            output.AppendLine("dhcp-option DNS 1.1.1.1");
+            output.AppendLine("dhcp-option DNS 8.8.8.8");
             output.AppendLine("block-outside-dns");
             output.AppendLine("register-dns");
         }
@@ -447,38 +417,57 @@ public sealed class OpenVpnService : IAsyncDisposable
 
     private static async Task VerifyTunnelInternetAsync(CancellationToken cancellationToken)
     {
-        await Task.Delay(TimeSpan.FromMilliseconds(900), cancellationToken);
+        await Task.Delay(TimeSpan.FromMilliseconds(450), cancellationToken);
         var endpoints = new[]
         {
-            "https://1.1.1.1/cdn-cgi/trace",
             "https://api.ipify.org",
+            "https://www.cloudflare.com/cdn-cgi/trace",
             "https://www.microsoft.com/favicon.ico"
         };
 
-        foreach (var endpoint in endpoints)
+        using var probes = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var pending = endpoints
+            .Select(endpoint => ProbeTunnelEndpointAsync(endpoint, probes.Token))
+            .ToList();
+
+        while (pending.Count > 0)
         {
-            using var attempt = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            attempt.CancelAfter(TimeSpan.FromSeconds(5));
-            try
+            var completed = await Task.WhenAny(pending);
+            pending.Remove(completed);
+            if (await completed)
             {
-                using var response = await TunnelProbeClient.GetAsync(
-                    endpoint, HttpCompletionOption.ResponseHeadersRead, attempt.Token);
-                if (response.IsSuccessStatusCode)
-                    return;
-            }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-            {
-                throw;
-            }
-            catch
-            {
-                // A failed endpoint is not conclusive; try the next independent HTTPS check.
+                probes.Cancel();
+                try { await Task.WhenAll(pending); }
+                catch (OperationCanceledException) { }
+                catch { }
+                return;
             }
         }
 
         throw new InvalidOperationException(
-            "تونل VPN ساخته شد، اما دسترسی واقعی به اینترنت از داخل تونل تأیید نشد. " +
-            "این سرور را سالم فرض نمی‌کنیم؛ سرور دیگری را امتحان کنید.");
+            "تونل VPN برقرار شد، اما هیچ‌یک از آزمون‌های کوتاه اینترنت پاسخ ندادند. سرور دیگری را امتحان کنید.");
+    }
+
+    private static async Task<bool> ProbeTunnelEndpointAsync(
+        string endpoint,
+        CancellationToken cancellationToken)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(4));
+        try
+        {
+            using var response = await TunnelProbeClient.GetAsync(
+                endpoint, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
+            return response.IsSuccessStatusCode;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     public async Task DisconnectAsync()
@@ -527,7 +516,7 @@ public sealed class OpenVpnService : IAsyncDisposable
         try
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            timeout.CancelAfter(TimeSpan.FromSeconds(3));
+            timeout.CancelAfter(TimeSpan.FromSeconds(1.2));
             using var client = new TcpClient();
             await client.ConnectAsync(IPAddress.Loopback, port, timeout.Token);
             await using var stream = client.GetStream();
@@ -566,12 +555,12 @@ public sealed class OpenVpnService : IAsyncDisposable
                     if (_managementPort.HasValue && !string.IsNullOrEmpty(_managementPassword))
                     {
                         // The management socket may need a short moment to start listening.
-                        for (var retry = 0; retry < 4 && !gracefulStopSent; retry++)
+                        for (var retry = 0; retry < 2 && !gracefulStopSent; retry++)
                         {
                             gracefulStopSent = await TrySendManagementSignalAsync(
                                 _managementPort.Value, _managementPassword, CancellationToken.None);
                             if (!gracefulStopSent)
-                                await Task.Delay(TimeSpan.FromMilliseconds(180));
+                                await Task.Delay(TimeSpan.FromMilliseconds(100));
                         }
                     }
 
@@ -579,13 +568,13 @@ public sealed class OpenVpnService : IAsyncDisposable
                     {
                         try
                         {
-                            await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(8));
+                            await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(3));
                         }
                         catch (TimeoutException)
                         {
                             if (!process.HasExited)
                                 process.Kill(entireProcessTree: true);
-                            await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(5));
+                            await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(2));
                         }
                     }
                     else

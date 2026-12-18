@@ -11,10 +11,10 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <AssemblyName>RaahatVPN</AssemblyName>
     <RootNamespace>RaahatVPN</RootNamespace>
-    <Version>0.1.0</Version>
-    <AssemblyVersion>0.1.0.0</AssemblyVersion>
-    <FileVersion>0.1.0.0</FileVersion>
-    <InformationalVersion>0.1.0</InformationalVersion>
+    <Version>0.1.4</Version>
+    <AssemblyVersion>0.1.4.0</AssemblyVersion>
+    <FileVersion>0.1.4.0</FileVersion>
+    <InformationalVersion>0.1.4</InformationalVersion>
     <Company>Raahat VPN</Company>
     <Product>Raahat VPN</Product>
     <Description>Free public VPN relay finder and OpenVPN client for Windows.</Description>

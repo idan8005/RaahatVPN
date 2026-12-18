@@ -11,13 +11,13 @@ namespace RaahatVPN.Services;
 public sealed class UpdateService
 {
     private static readonly string CurrentVersion =
-        typeof(UpdateService).Assembly.GetName().Version?.ToString(3) ?? "0.1.0";
+        typeof(UpdateService).Assembly.GetName().Version?.ToString(3) ?? "0.1.4";
     private static readonly HttpClient Http = CreateClient();
 
     private static HttpClient CreateClient()
     {
         var http = new HttpClient { Timeout = TimeSpan.FromMinutes(3) };
-        http.DefaultRequestHeaders.UserAgent.ParseAdd("RaahatVPN-Updater/0.1.0");
+        http.DefaultRequestHeaders.UserAgent.ParseAdd("RaahatVPN-Updater/0.1.4");
         http.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
         return http;
     }

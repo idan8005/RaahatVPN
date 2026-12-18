@@ -33,38 +33,63 @@ public sealed class VpnGateService
             AllowAutoRedirect = true,
             AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate
         };
-        var client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(14) };
-        client.DefaultRequestHeaders.UserAgent.ParseAdd("RaahatVPN/0.0.8 (Windows; server-directory)");
+        var client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(7) };
+        client.DefaultRequestHeaders.UserAgent.ParseAdd("RaahatVPN/0.1.4 (Windows; server-directory)");
         client.DefaultRequestHeaders.Accept.ParseAdd("text/csv,text/plain,*/*");
         return client;
     }
 
     public async Task<ServerDirectoryResult> GetServersAsync(CancellationToken cancellationToken = default)
     {
-        var results = await Task.WhenAll(Sources.Select(source => FetchSourceAsync(source, cancellationToken)));
-        var successful = results.Where(result => result.Servers.Count > 0).ToArray();
-        if (successful.Length == 0)
+        using var raceCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var pending = Sources
+            .Select(source => FetchSourceAsync(source, raceCancellation.Token))
+            .ToList();
+        var failures = new List<string>();
+
+        // All mirrors point to the same public directory. Use the first valid response
+        // instead of waiting for every slow mirror to finish.
+        while (pending.Count > 0)
         {
-            var errors = string.Join(Environment.NewLine,
-                results.Select(result => $"{result.Name}: {result.Error ?? "فهرست خالی بود."}"));
-            throw new HttpRequestException("هیچ‌یک از مسیرهای دریافت فهرست در دسترس نبودند." + Environment.NewLine + errors);
+            cancellationToken.ThrowIfCancellationRequested();
+            var completedTask = await Task.WhenAny(pending);
+            pending.Remove(completedTask);
+
+            SourceResult result;
+            try
+            {
+                result = await completedTask;
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+
+            if (result.Servers.Count == 0)
+            {
+                failures.Add($"{result.Name}: {result.Error ?? "فهرست خالی بود."}");
+                continue;
+            }
+
+            raceCancellation.Cancel();
+            try { await Task.WhenAll(pending); }
+            catch (OperationCanceledException) { }
+            catch { }
+
+            var merged = result.Servers
+                .GroupBy(EndpointKey, StringComparer.OrdinalIgnoreCase)
+                .Select(MergeDuplicateEndpoints)
+                .OrderBy(server => server.RestrictedNetworkPriority)
+                .ThenByDescending(server => server.Score)
+                .ThenByDescending(server => server.SpeedBitsPerSecond)
+                .ToArray();
+
+            return new ServerDirectoryResult(merged, [result.Name], failures);
         }
 
-        var merged = successful
-            .SelectMany(result => result.Servers)
-            .GroupBy(EndpointKey, StringComparer.OrdinalIgnoreCase)
-            .Select(MergeDuplicateEndpoints)
-            .OrderBy(server => server.RestrictedNetworkPriority)
-            .ThenByDescending(server => server.Score)
-            .ThenByDescending(server => server.SpeedBitsPerSecond)
-            .ToArray();
-
-        return new ServerDirectoryResult(
-            merged,
-            successful.Select(result => result.Name).ToArray(),
-            results.Where(result => result.Error is not null)
-                .Select(result => $"{result.Name}: {result.Error}")
-                .ToArray());
+        throw new HttpRequestException(
+            "هیچ مسیر دریافت فهرست در مهلت کوتاه پاسخ معتبر نداد." +
+            Environment.NewLine + string.Join(Environment.NewLine, failures));
     }
 
     private static async Task<SourceResult> FetchSourceAsync(Source source, CancellationToken cancellationToken)

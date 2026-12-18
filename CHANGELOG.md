@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.1.4 — Connection fixes, faster checks and tray-only close
+
+- Fix the validation credential file so the VPN Gate username and password are written on separate lines; the earlier escaped literal could cause authentication checks to reject every relay.
+- Fetch directory mirrors concurrently and stop after the first valid response instead of waiting for all mirrors; cap the source request timeout at seven seconds.
+- Test only the top 12 ranked OpenVPN candidates concurrently, with a 4.5-second per-server deadline.
+- Stop isolated probe processes immediately after the test; they use `dev null` and `route-nopull`, so they do not own system routes.
+- Limit Auto Connect to four candidates with a 10-second overall connection deadline for each candidate.
+- Verify internet access through three HTTPS endpoints concurrently, rather than waiting for them one by one.
+- Use known DNS resolvers inside the full tunnel instead of trusting DNS values supplied by anonymous public relays.
+- Clicking X now hides the window from the taskbar and leaves the app only in the Windows notification area. Double-click the tray icon to restore it; use the tray menu for full exit.
+- Update application, installer and updater metadata to 0.1.4.
+
+
 ## 0.0.8 — Fresh server validation and exhaustive automatic connect
 
 - Clicking the window close button now minimizes the window while keeping its taskbar button and tray icon alive; explicit tray Exit performs full disconnect and shutdown.
