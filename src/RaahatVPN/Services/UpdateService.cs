@@ -133,7 +133,7 @@ public sealed class UpdateService
             "if (Test-Path -LiteralPath $installer) { Start-Process -FilePath $installer }";
         var encodedCommand = Convert.ToBase64String(Encoding.Unicode.GetBytes(script));
 
-        Process.Start(new ProcessStartInfo
+        _ = Process.Start(new ProcessStartInfo
         {
             FileName = "powershell.exe",
             Arguments = $"-NoProfile -NonInteractive -WindowStyle Hidden -EncodedCommand {encodedCommand}",
