@@ -1,29 +1,41 @@
-name: Build and publish Windows release
+name: Build and publish Raahat VPN update
 
 on:
   push:
-    tags:
-      - 'v*.*.*'
+    branches: [ main ]
+  workflow_dispatch:
 
 permissions:
   contents: write
+
+concurrency:
+  group: raahatvpn-release-main
+  cancel-in-progress: false
 
 jobs:
   release:
     runs-on: windows-latest
     steps:
-      - name: Checkout
+      - name: Checkout main branch
         uses: actions/checkout@v4
       - name: Install .NET 11 SDK
         uses: actions/setup-dotnet@v5
         with:
           dotnet-version: 11.0.x
-      - name: Publish self-contained Windows app folder
+      - name: Create unique release version
+        id: version
         shell: pwsh
         run: |
-          dotnet publish src/RaahatVPN/RaahatVPN.csproj --configuration Release --runtime win-x64 --self-contained true --output artifacts/publish
+          $version = "0.1.$env:GITHUB_RUN_NUMBER"
+          "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          Write-Host "Building Raahat VPN $version"
+      - name: Publish self-contained Windows app
+        shell: pwsh
+        run: |
+          $version = "${{ steps.version.outputs.version }}"
+          dotnet publish src/RaahatVPN/RaahatVPN.csproj --configuration Release --runtime win-x64 --self-contained true --output artifacts/publish "-p:Version=$version" "-p:AssemblyVersion=$version.0" "-p:FileVersion=$version.0" "-p:InformationalVersion=$version"
           if ($LASTEXITCODE -ne 0) { throw 'dotnet publish failed' }
-          $required = @('RaahatVPN.exe','DirectWriteForwarder.dll','PresentationNative_cor3.dll','wpfgfx_cor3.dll')
+          $required = @('RaahatVPN.exe','RaahatVPN.dll','DirectWriteForwarder.dll','PresentationNative_cor3.dll','wpfgfx_cor3.dll')
           foreach ($name in $required) {
             if (-not (Test-Path (Join-Path 'artifacts/publish' $name))) { throw "Required WPF runtime file is missing: $name" }
           }
@@ -32,27 +44,28 @@ jobs:
         run: |
           choco install innosetup --yes --no-progress
           if ($LASTEXITCODE -ne 0) { throw 'Inno Setup installation failed' }
-      - name: Build installer
+      - name: Build installer and checksum
         shell: pwsh
         run: |
+          $version = "${{ steps.version.outputs.version }}"
           $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
           if (-not (Test-Path $iscc)) { throw "ISCC.exe not found: $iscc" }
           New-Item -ItemType Directory -Force -Path artifacts/installer | Out-Null
-          $version = $env:GITHUB_REF_NAME.TrimStart('v')
           & $iscc "/DAppVersion=$version" installer/RaahatVPN.iss
-          if ($LASTEXITCODE -ne 0) { throw 'Inno Setup failed' }
-      - name: Create SHA-256 file
-        shell: pwsh
-        run: |
-          $exe = 'artifacts/installer/RaahatVPN-Setup.exe'
-          if (-not (Test-Path $exe)) { throw 'Installer output is missing' }
-          $hash = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($LASTEXITCODE -ne 0) { throw 'Inno Setup build failed' }
+          $installer = 'artifacts/installer/RaahatVPN-Setup.exe'
+          if (-not (Test-Path $installer)) { throw 'Installer output is missing' }
+          $hash = (Get-FileHash $installer -Algorithm SHA256).Hash.ToLowerInvariant()
           "$hash  RaahatVPN-Setup.exe" | Set-Content 'artifacts/installer/RaahatVPN-Setup.exe.sha256' -Encoding ascii
-      - name: Publish GitHub Release
+      - name: Publish GitHub Release for in-app updater
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: v${{ steps.version.outputs.version }}
+          name: Raahat VPN ${{ steps.version.outputs.version }}
+          target_commitish: main
           files: |
             artifacts/installer/RaahatVPN-Setup.exe
             artifacts/installer/RaahatVPN-Setup.exe.sha256
           generate_release_notes: true
           fail_on_unmatched_files: true
+          make_latest: true

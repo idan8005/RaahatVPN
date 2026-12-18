@@ -48,7 +48,7 @@ public partial class MainWindow : Window
         ServerGrid.ItemsSource = _servers;
         _serverView = CollectionViewSource.GetDefaultView(_servers);
         _serverView.Filter = FilterServer;
-        var appVersion = typeof(MainWindow).Assembly.GetName().Version?.ToString(3) ?? "0.0.7";
+        var appVersion = typeof(MainWindow).Assembly.GetName().Version?.ToString(3) ?? "0.1.0";
         HeaderVersionText.Text = appVersion;
         FooterVersionText.Text = $"راحت VPN {appVersion}";
         _openVpn.LogReceived += OnVpnLog;
@@ -349,8 +349,8 @@ public partial class MainWindow : Window
             var progress = new Progress<int>(p => FooterStatusText.Text = $"دانلود به‌روزرسانی: {p}%");
             var installer = await _updates.DownloadAndVerifyAsync(update, progress);
             await _openVpn.DisconnectAsync();
-            MessageBox.Show(this, "فایل دانلود شد و SHA-256 آن تأیید شد. نصب‌کننده باز می‌شود؛ برنامه بسته خواهد شد.", "آمادهٔ نصب", MessageBoxButton.OK, MessageBoxImage.Information);
-            UpdateService.LaunchInstallerAndExit(installer);
+            MessageBox.Show(this, "فایل نصب دریافت و سلامت آن تأیید شد. پس از خروج کامل برنامه، نصب‌کننده باز می‌شود و نسخه فعلی را به‌روزرسانی می‌کند.", "آمادهٔ نصب", MessageBoxButton.OK, MessageBoxImage.Information);
+            UpdateService.ScheduleInstallerAfterExit(installer, Environment.ProcessId);
             _exitRequested = true;
             Close();
         }
@@ -404,12 +404,23 @@ public partial class MainWindow : Window
             ConnectButton.Content = "Connect selected";
             DisconnectButton.Content = "Disconnect";
             SettingsTitleText.Text = "Application settings";
+            SettingsIntroText.Text = "Manage updates, connection engine and app preferences.";
+            ConnectionLabelText.Text = "Connection status";
+            ConnectionCaptionText.Text = _isConnected ? "Internet access through the VPN tunnel has been verified." : "The connection is confirmed only after an internet test through the tunnel.";
+            QuickConnectTitleText.Text = "Smart connection";
+            QuickConnectDescriptionText.Text = "The best available option is selected automatically.";
+            UpdateSectionTitleText.Text = "Update center";
+            UpdateDescriptionText.Text = "Downloads the latest official release, verifies the installer with SHA-256 and updates your existing installation.";
+            SecurityTitleText.Text = "Security and limitations";
+            SecurityDescriptionText.Text = "VPN Gate relays are operated by volunteers. GitHub/CDN mirrors only provide alternate directory download paths. OpenVPN over TCP/443 may work on some networks, but bypassing network restrictions is not guaranteed. A connection is successful only after internet access through the tunnel is tested. Public relays may keep connection logs; do not use them for banking or sensitive activity.";
             GitHubLabelText.Text = "GitHub repository for updates";
             AutoRefreshCheckBox.Content = "Refresh server list when the app starts";
             SaveSettingsButton.Content = "Save settings";
             CheckUpdateButton.Content = "Check for updates";
             OpenVpnTitleText.Text = "OpenVPN engine";
             OpenVpnDescText.Text = "OpenVPN Community must be installed on Windows. This application does not use WireGuard.";
+            OpenVpnFootnoteText.Text = "Use the official OpenVPN publisher and check its official page for the current stable release.";
+            ServerValidationHintText.Text = "Only servers with a successful OpenVPN handshake are shown.";
             InstallOpenVpnButton.Content = "Install OpenVPN with winget";
             OpenVpnSiteButton.Content = "Official download page";
             ServerGrid.Columns[0].Header = "Country";
@@ -444,12 +455,23 @@ public partial class MainWindow : Window
             ConnectButton.Content = "اتصال به سرور انتخابی";
             DisconnectButton.Content = "قطع اتصال";
             SettingsTitleText.Text = "تنظیمات برنامه";
+            SettingsIntroText.Text = "مدیریت به‌روزرسانی، موتور اتصال و گزینه‌های برنامه.";
+            ConnectionLabelText.Text = "وضعیت اتصال";
+            ConnectionCaptionText.Text = _isConnected ? "دسترسی اینترنت از داخل تونل VPN تأیید شده است." : "اتصال فقط پس از آزمون اینترنت داخل تونل تأیید می‌شود.";
+            QuickConnectTitleText.Text = "اتصال هوشمند";
+            QuickConnectDescriptionText.Text = "بهترین گزینهٔ در دسترس به‌صورت خودکار انتخاب می‌شود.";
+            UpdateSectionTitleText.Text = "مرکز به‌روزرسانی";
+            UpdateDescriptionText.Text = "آخرین نسخه رسمی را دریافت می‌کند، فایل نصب را با SHA-256 بررسی می‌کند و نسخه فعلی را به‌روزرسانی می‌کند.";
+            SecurityTitleText.Text = "امنیت و محدودیت‌ها";
+            SecurityDescriptionText.Text = "سرورهای VPN Gate را داوطلبان اداره می‌کنند و آینه‌های GitHub/CDN فقط مسیر دریافت فهرست را جایگزین می‌کنند. OpenVPN روی TCP/443 در بعضی شبکه‌ها ممکن است کار کند، اما تضمین عبور از محدودیت‌های شبکه وجود ندارد. اتصال فقط پس از آزمون اینترنت داخل تونل موفق اعلام می‌شود. سرورهای عمومی ممکن است گزارش اتصال نگه دارند؛ اطلاعات بانکی یا محرمانه وارد نکنید.";
             GitHubLabelText.Text = "مخزن GitHub برای دریافت به‌روزرسانی";
             AutoRefreshCheckBox.Content = "هنگام اجرای برنامه، فهرست سرورها به‌روزرسانی شود";
             SaveSettingsButton.Content = "ذخیره تنظیمات";
             CheckUpdateButton.Content = "بررسی به‌روزرسانی برنامه";
             OpenVpnTitleText.Text = "موتور اتصال OpenVPN";
             OpenVpnDescText.Text = "برای ایجاد تونل VPN باید OpenVPN Community روی ویندوز نصب باشد. برنامه از WireGuard استفاده نمی‌کند.";
+            OpenVpnFootnoteText.Text = "نسخه نصب‌شده باید از ناشر رسمی OpenVPN باشد. برای دریافت نسخه پایدار، صفحه رسمی را بررسی کنید.";
+            ServerValidationHintText.Text = "فقط سرورهایی نمایش داده می‌شوند که handshake واقعی OpenVPN را با موفقیت گذرانده باشند.";
             InstallOpenVpnButton.Content = "نصب OpenVPN با winget";
             OpenVpnSiteButton.Content = "صفحهٔ رسمی دانلود";
             ServerGrid.Columns[0].Header = "کشور";
@@ -484,7 +506,12 @@ public partial class MainWindow : Window
     private void SetConnectionState(bool connected)
     {
         _isConnected = connected;
-        ConnectionStatusText.Text = connected ? "● متصل" : "● قطع";
+        ConnectionStatusText.Text = connected
+            ? (_isEnglish ? "● Connected" : "● متصل")
+            : (_isEnglish ? "● Disconnected" : "● قطع");
+        ConnectionCaptionText.Text = connected
+            ? (_isEnglish ? "Internet access through the VPN tunnel has been verified." : "دسترسی اینترنت از داخل تونل VPN تأیید شده است.")
+            : (_isEnglish ? "The connection is confirmed only after an internet test through the tunnel." : "اتصال فقط پس از آزمون اینترنت داخل تونل تأیید می‌شود.");
         ConnectionStatusText.Foreground = connected
             ? new SolidColorBrush(Color.FromRgb(14, 159, 110))
             : new SolidColorBrush(Color.FromRgb(180, 35, 24));
