@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Net;
 using System.Text;
+using System.Net.Http;
 using RaahatVPN.Models;
 
 namespace RaahatVPN.Services;
@@ -18,6 +19,12 @@ public sealed class OpenVpnService : IAsyncDisposable
 
     private static readonly HashSet<string> AllowedInlineBlocks = new(StringComparer.OrdinalIgnoreCase)
         { "ca", "tls-auth", "tls-crypt", "cert", "key", "dh" };
+
+    // Direct requests ensure this check follows the system VPN route, not a browser proxy.
+    private static readonly HttpClient TunnelProbeClient = new(new HttpClientHandler { UseProxy = false })
+    {
+        Timeout = TimeSpan.FromSeconds(5)
+    };
 
     private Process? _process;
     private string? _sessionDirectory;
@@ -117,6 +124,8 @@ public sealed class OpenVpnService : IAsyncDisposable
             try
             {
                 await _connected.Task.WaitAsync(timeout.Token);
+                LogReceived?.Invoke("تونل برقرار شد؛ در حال بررسی دسترسی واقعی به اینترنت…");
+                await VerifyTunnelInternetAsync(cancellationToken);
             }
             catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
             {
@@ -172,6 +181,7 @@ public sealed class OpenVpnService : IAsyncDisposable
 
         bool inBlock = false;
         bool hasCaBlock = false;
+        bool hasDns = false;
         string? currentBlock = null;
         foreach (var rawLine in decoded.Replace("\r", "").Split('\n'))
         {
@@ -209,6 +219,21 @@ public sealed class OpenVpnService : IAsyncDisposable
 
             var parts = line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
             if (parts.Length == 0) continue;
+
+            // Only accept a single valid IPv4 DNS address from a public profile.
+            if (parts[0].Equals("dhcp-option", StringComparison.OrdinalIgnoreCase))
+            {
+                if (parts.Length == 3 &&
+                    parts[1].Equals("DNS", StringComparison.OrdinalIgnoreCase) &&
+                    IPAddress.TryParse(parts[2], out var dnsAddress) &&
+                    dnsAddress.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork)
+                {
+                    output.AppendLine($"dhcp-option DNS {dnsAddress}");
+                    hasDns = true;
+                }
+                continue;
+            }
+
             if (AllowedDirectives.Contains(parts[0]))
             {
                 if (parts.Any(p => p.Contains('"') || p.Contains('\'') || p.Contains('`'))) continue;
@@ -227,11 +252,53 @@ public sealed class OpenVpnService : IAsyncDisposable
         output.AppendLine("persist-tun");
         output.AppendLine("remote-cert-tls server");
         output.AppendLine("redirect-gateway def1");
+        if (!hasDns)
+        {
+            output.AppendLine("dhcp-option DNS 1.1.1.1");
+            output.AppendLine("dhcp-option DNS 8.8.8.8");
+        }
         output.AppendLine("block-outside-dns");
+        output.AppendLine("register-dns");
         output.AppendLine("verb 3");
         return output.ToString();
     }
 
+
+    private static async Task VerifyTunnelInternetAsync(CancellationToken cancellationToken)
+    {
+        await Task.Delay(TimeSpan.FromMilliseconds(900), cancellationToken);
+        var endpoints = new[]
+        {
+            "https://1.1.1.1/cdn-cgi/trace",
+            "https://api.ipify.org",
+            "https://www.microsoft.com/favicon.ico"
+        };
+
+        foreach (var endpoint in endpoints)
+        {
+            using var attempt = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            attempt.CancelAfter(TimeSpan.FromSeconds(5));
+            try
+            {
+                using var response = await TunnelProbeClient.GetAsync(
+                    endpoint, HttpCompletionOption.ResponseHeadersRead, attempt.Token);
+                if (response.IsSuccessStatusCode)
+                    return;
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch
+            {
+                // A failed endpoint is not conclusive; try the next independent HTTPS check.
+            }
+        }
+
+        throw new InvalidOperationException(
+            "تونل VPN ساخته شد، اما دسترسی واقعی به اینترنت از داخل تونل تأیید نشد. " +
+            "این سرور را سالم فرض نمی‌کنیم؛ سرور دیگری را امتحان کنید.");
+    }
 
     public async Task DisconnectAsync()
     {

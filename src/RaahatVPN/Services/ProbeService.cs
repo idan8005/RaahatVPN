@@ -31,13 +31,13 @@ public sealed class ProbeService
             {
                 server.MeasuredLatencyMs = (int)Math.Clamp(reply.RoundtripTime, 1, int.MaxValue);
                 server.IsReachable = true;
-                server.ProbeStatus = "پاسخ‌گو";
+                server.ProbeStatus = "IP پاسخ داد؛ اتصال VPN هنوز آزمایش نشده";
             }
             else
             {
                 server.MeasuredLatencyMs = null;
                 server.IsReachable = false;
-                server.ProbeStatus = "پینگ مسدود/بی‌پاسخ";
+                server.ProbeStatus = "پینگ بی‌پاسخ؛ اتصال هنگام تلاش بررسی می‌شود";
             }
         }
         catch (OperationCanceledException)

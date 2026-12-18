@@ -21,8 +21,24 @@ public sealed class VpnServer : INotifyPropertyChanged
     public string Protocol { get; init; } = "udp";
     public int Port { get; init; }
     public string ConfigBase64 { get; init; } = "";
+    public IReadOnlyList<string> Sources { get; init; } = Array.Empty<string>();
+
+    // Port 443 is only a transport fallback; it does not make OpenVPN look like HTTPS.
+    public int RestrictedNetworkPriority
+    {
+        get
+        {
+            var tcp = Protocol.StartsWith("tcp", StringComparison.OrdinalIgnoreCase);
+            if (tcp && Port == 443) return 0;
+            if (tcp && Port == 80) return 1;
+            if (tcp) return 2;
+            if (Port == 53) return 3;
+            return 4;
+        }
+    }
 
     public string DisplayName => string.IsNullOrWhiteSpace(HostName) ? IpAddress : HostName;
+    public string SourcesText => Sources.Count == 0 ? "—" : string.Join(" + ", Sources);
     public string SpeedText => FormatSpeed(SpeedBitsPerSecond);
     public string SourcePingText => SourcePingMs.HasValue ? $"{SourcePingMs.Value} ms" : "—";
     public string MeasuredLatencyText => MeasuredLatencyMs.HasValue ? $"{MeasuredLatencyMs.Value} ms" : "—";
@@ -51,12 +67,13 @@ public sealed class VpnServer : INotifyPropertyChanged
     }
 
     public event PropertyChangedEventHandler? PropertyChanged;
-    private void OnPropertyChanged([CallerMemberName] string? name = null) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
+    private void OnPropertyChanged([CallerMemberName] string? name = null)
+        => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
 
     private static string FormatSpeed(long bitsPerSecond)
     {
         if (bitsPerSecond <= 0) return "نامشخص";
-        double mbps = bitsPerSecond / 1_000_000d;
+        var mbps = bitsPerSecond / 1_000_000d;
         return mbps >= 1 ? $"{mbps:0.##} Mbps" : $"{mbps * 1000:0} Kbps";
     }
 }

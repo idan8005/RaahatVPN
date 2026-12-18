@@ -29,7 +29,7 @@ public partial class MainWindow : Window
         ServerGrid.ItemsSource = _servers;
         _serverView = CollectionViewSource.GetDefaultView(_servers);
         _serverView.Filter = FilterServer;
-        var appVersion = typeof(MainWindow).Assembly.GetName().Version?.ToString(3) ?? "0.0.3";
+        var appVersion = typeof(MainWindow).Assembly.GetName().Version?.ToString(3) ?? "0.0.6";
         HeaderVersionText.Text = appVersion;
         FooterVersionText.Text = $"راحت VPN {appVersion}";
         _openVpn.LogReceived += OnVpnLog;
@@ -53,26 +53,29 @@ public partial class MainWindow : Window
     private async Task RefreshServersAsync()
     {
         if (_busy) return;
-        SetBusy(true, "در حال دریافت فهرست سرورهای VPN Gate…");
+        SetBusy(true, "در حال دریافت فهرست از VPN Gate و مسیرهای آینه‌ای…");
         try
         {
-            var servers = await _vpnGate.GetServersAsync();
+            var directory = await _vpnGate.GetServersAsync();
+            var servers = directory.Servers;
             _servers.Clear();
             foreach (var server in servers) _servers.Add(server);
             _serverView?.Refresh();
-            ListStatusText.Text = $"{servers.Count:N0} سرور دریافت شد؛ در حال بررسی دسترسی سرورها…";
-            FooterStatusText.Text = "در حال بررسی پینگ و دسترسی";
+            ListStatusText.Text = $"{servers.Count:N0} نقطهٔ اتصال یکتا از {directory.SuccessfulSources.Count} مسیر دریافت شد؛ در حال بررسی سرورها…";
+            FooterStatusText.Text = "در حال بررسی دسترسی مسیرهای سرور";
 
             // Probe a practical shortlist; all discovered relays remain visible in the table.
             var candidates = servers
-                .OrderByDescending(s => s.Score)
+                .OrderBy(s => s.RestrictedNetworkPriority)
+                .ThenByDescending(s => s.Score)
                 .ThenByDescending(s => s.SpeedBitsPerSecond)
-                .Take(120)
+                .Take(160)
                 .ToArray();
             await _probe.ProbeManyAsync(candidates, maxConcurrency: 24);
             ServerGrid.Items.Refresh();
-            ListStatusText.Text = $"{servers.Count:N0} سرور پیدا شد؛ {candidates.Count(s => s.IsReachable):N0} سرور به آزمون TCP/ICMP پاسخ دادند.";
-            FooterStatusText.Text = "فهرست سرورها آماده است";
+            var mirrorWarning = directory.FailedSources.Count == 0 ? "" : $"؛ {directory.FailedSources.Count} مسیر دریافت ناموفق بود";
+            ListStatusText.Text = $"{servers.Count:N0} نقطهٔ اتصال یکتا از {directory.SuccessfulSources.Count} مسیر دریافت شد؛ {candidates.Count(s => s.IsReachable):N0} مورد به بررسی اولیه پاسخ دادند{mirrorWarning}.";
+            FooterStatusText.Text = "فهرست ادغام و سرورهای تکراری حذف شدند";
         }
         catch (Exception ex)
         {
@@ -117,20 +120,21 @@ public partial class MainWindow : Window
             if (_servers.Count == 0) return;
         }
         var best = _servers
-            .OrderByDescending(s => s.IsReachable)
+            .OrderBy(s => s.RestrictedNetworkPriority)
+            .ThenByDescending(s => s.IsReachable)
             .ThenBy(s => s.MeasuredLatencyMs ?? (int)Math.Clamp(s.SourcePingMs ?? int.MaxValue, 0, int.MaxValue))
             .ThenByDescending(s => s.SpeedBitsPerSecond)
             .ThenByDescending(s => s.Score)
-            .Take(3)
+            .Take(8)
             .ToArray();
 
-        SetBusy(true, "حالت خودکار: در حال آزمایش حداکثر سه سرور برتر…");
+        SetBusy(true, "اتصال خودکار: ابتدا مسیرهای سازگارتر با شبکه‌های محدود و سپس گزینه‌های جایگزین آزمایش می‌شوند…");
         try
         {
             Exception? lastError = null;
             foreach (var server in best)
             {
-                ListStatusText.Text = $"تلاش برای اتصال به {server.Country} — {server.IpAddress}";
+                ListStatusText.Text = $"تلاش برای اتصال به {server.Country} — {server.IpAddress}:{server.Port} ({server.Protocol})";
                 try
                 {
                     await _openVpn.ConnectAsync(server);
@@ -290,8 +294,9 @@ public partial class MainWindow : Window
             ServerGrid.Columns[9].Header = "Uptime";
             ServerGrid.Columns[10].Header = "Source score";
             ServerGrid.Columns[11].Header = "Probe status";
+            ServerGrid.Columns[12].Header = "Directory sources";
             ConnectionStatusText.Text = _isConnected ? "● Connected" : "● Disconnected";
-            FooterInfoText.Text = "Server source: VPN Gate  |  Tunnel: OpenVPN Community";
+            FooterInfoText.Text = "Server directory: VPN Gate + GitHub/CDN mirrors  |  Tunnel: OpenVPN Community";
             FooterVersionText.Text = $"Raahat VPN {HeaderVersionText.Text}";
         }
         else
@@ -329,8 +334,9 @@ public partial class MainWindow : Window
             ServerGrid.Columns[9].Header = "مدت فعالیت";
             ServerGrid.Columns[10].Header = "امتیاز منبع";
             ServerGrid.Columns[11].Header = "وضعیت بررسی";
+            ServerGrid.Columns[12].Header = "مسیرهای فهرست";
             ConnectionStatusText.Text = _isConnected ? "● متصل" : "● قطع";
-            FooterInfoText.Text = "منبع سرورها: VPN Gate  |  تونل: OpenVPN Community";
+            FooterInfoText.Text = "فهرست: VPN Gate + آینه‌های GitHub/CDN  |  تونل: OpenVPN Community";
             FooterVersionText.Text = $"راحت VPN {HeaderVersionText.Text}";
         }
     }

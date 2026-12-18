@@ -76,7 +76,8 @@
                                 <DataGridTextColumn Header="کاربران" Binding="{Binding SessionsText}" Width="0.65*" />
                                 <DataGridTextColumn Header="مدت فعالیت" Binding="{Binding UptimeText}" Width="0.75*" />
                                 <DataGridTextColumn Header="امتیاز منبع" Binding="{Binding ScoreText}" Width="0.75*" />
-                                <DataGridTextColumn Header="وضعیت بررسی" Binding="{Binding ProbeStatus}" Width="1.05*" />
+                                <DataGridTextColumn Header="وضعیت بررسی" Binding="{Binding ProbeStatus}" Width="1.15*" />
+                                <DataGridTextColumn Header="مسیرهای فهرست" Binding="{Binding SourcesText}" Width="1.6*" />
                             </DataGrid.Columns>
                         </DataGrid>
                     </Border>
@@ -124,7 +125,7 @@
                         <Border Background="#FFF8E7" CornerRadius="12" Padding="18">
                             <StackPanel>
                                 <TextBlock Text="نکات امنیتی و محدودیت‌ها" FontWeight="Bold" Foreground="#8A4B08" FontSize="14" />
-                                <TextBlock TextWrapping="Wrap" Foreground="#7C4A03" Margin="0,8,0,0" Text="سرورهای رایگان VPN Gate توسط داوطلبان اداره می‌شوند. سرعت و حریم خصوصی تضمین‌شده نیست. پینگ یا سرعت اعلام‌شده تضمین‌کنندهٔ اتصال نیست. این نسخه Kill Switch کامل و محافظت تضمین‌شده از IPv6 ندارد. هنگام استفاده از سرور عمومی، اطلاعات بانکی و محرمانه وارد نکنید." />
+                                <TextBlock TextWrapping="Wrap" Foreground="#7C4A03" Margin="0,8,0,0" Text="سرورهای VPN Gate را داوطلبان اداره می‌کنند و آینه‌های GitHub/CDN فقط مسیر دریافت فهرست را جایگزین می‌کنند، نه اینکه شبکهٔ سروری تازه‌ای بسازند. OpenVPN روی TCP/443 ممکن است در بعضی شبکه‌ها عبور کند، اما شبیه HTTPS پنهان نمی‌شود و تضمین کار در ایران وجود ندارد. اتصال فقط پس از آزمون اینترنت داخل تونل موفق اعلام می‌شود. سرورهای عمومی ممکن است گزارش اتصال نگه دارند؛ اطلاعات بانکی یا محرمانه وارد نکنید." />
                             </StackPanel>
                         </Border>
                     </StackPanel>
