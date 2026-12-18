@@ -337,7 +337,7 @@ public partial class MainWindow : Window
     {
         if (_isEnglish)
         {
-            FlowDirection = FlowDirection.LeftToRight;
+            FlowDirection = System.Windows.FlowDirection.LeftToRight;
             Title = "Raahat VPN";
             AppTitleText.Text = "Raahat VPN";
             AppSubtitleText.Text = "Find and connect to free public VPN relays";
@@ -377,7 +377,7 @@ public partial class MainWindow : Window
         }
         else
         {
-            FlowDirection = FlowDirection.RightToLeft;
+            FlowDirection = System.Windows.FlowDirection.RightToLeft;
             Title = "راحت VPN";
             AppTitleText.Text = "راحت VPN";
             AppSubtitleText.Text = "پیدا کردن و اتصال به سرورهای عمومی رایگان";
