@@ -70,13 +70,13 @@
                                 <DataGridTextColumn Header="IP" Binding="{Binding IpAddress}" Width="1.1*" />
                                 <DataGridTextColumn Header="پروتکل" Binding="{Binding Protocol}" Width="0.65*" />
                                 <DataGridTextColumn Header="پورت" Binding="{Binding Port}" Width="0.55*" />
-                                <DataGridTextColumn Header="پینگ واقعی" Binding="{Binding MeasuredLatencyText}" Width="0.8*" />
+                                <DataGridTextColumn Header="زمان handshake" Binding="{Binding MeasuredLatencyText}" Width="0.8*" />
                                 <DataGridTextColumn Header="پینگ منبع" Binding="{Binding SourcePingText}" Width="0.75*" />
                                 <DataGridTextColumn Header="سرعت اعلامی" Binding="{Binding SpeedText}" Width="0.9*" />
                                 <DataGridTextColumn Header="کاربران" Binding="{Binding SessionsText}" Width="0.65*" />
                                 <DataGridTextColumn Header="مدت فعالیت" Binding="{Binding UptimeText}" Width="0.75*" />
                                 <DataGridTextColumn Header="امتیاز منبع" Binding="{Binding ScoreText}" Width="0.75*" />
-                                <DataGridTextColumn Header="وضعیت بررسی" Binding="{Binding ProbeStatus}" Width="1.15*" />
+                                <DataGridTextColumn Header="وضعیت اعتبارسنجی" Binding="{Binding ProbeStatus}" Width="1.15*" />
                                 <DataGridTextColumn Header="مسیرهای فهرست" Binding="{Binding SourcesText}" Width="1.6*" />
                             </DataGrid.Columns>
                         </DataGrid>

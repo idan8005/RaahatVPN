@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.0.8 — Fresh server validation and exhaustive automatic connect
+
+- Clicking the window close button now minimizes the window while keeping its taskbar button and tray icon alive; explicit tray Exit performs full disconnect and shutdown.
+- Every server refresh requests a fresh upstream directory snapshot with cache-busting and no-cache headers.
+- Replace TCP/ICMP-only visibility with a real OpenVPN TLS/authentication handshake check using `dev null` and `route-nopull`, so list validation does not alter the Windows default route or DNS.
+- Remove endpoints that fail OpenVPN validation before showing the server list.
+- Re-run directory discovery and validation on every Auto Connect request.
+- Try every validated server in ranked order rather than stopping after the first eight; apply a bounded per-server connection timeout and check internet reachability through the established tunnel.
+- Remove servers from the current list after full tunnel/internet verification fails.
+- Increment app, updater and installer version to 0.0.8.
+
+
+
 ## 0.0.7 — Reliable disconnect, taskbar identity and tray controls
 
 - Set the Raahat logo as the WPF window/taskbar icon and explicitly keep the main window visible in the Windows taskbar.

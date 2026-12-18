@@ -1,6 +1,6 @@
 #define AppName "Raahat VPN"
 #ifndef AppVersion
-  #define AppVersion "0.0.7"
+  #define AppVersion "0.0.8"
 #endif
 #define AppPublisher "Raahat VPN"
 #define AppExeName "RaahatVPN.exe"

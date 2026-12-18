@@ -30,6 +30,7 @@ public partial class MainWindow : Window
     private bool _isDisconnecting;
     private bool _shutdownInProgress;
     private bool _allowClose;
+    private bool _exitRequested;
     private bool _busy;
     private bool _isEnglish;
     private Forms.NotifyIcon? _trayIcon;
@@ -70,38 +71,73 @@ public partial class MainWindow : Window
 
     private async Task RefreshServersAsync()
     {
-        if (_busy) return;
-        SetBusy(true, "در حال دریافت فهرست از VPN Gate و مسیرهای آینه‌ای…");
+        if (_busy || _isConnected || _isConnecting || _isDisconnecting || _shutdownInProgress)
+            return;
+
+        SetBusy(true, "در حال دریافت تازه‌ترین فهرست سرورها از منابع آنلاین…");
+        _servers.Clear();
+        _serverView?.Refresh();
+        ServerGrid.Items.Refresh();
+
         try
         {
             var directory = await _vpnGate.GetServersAsync();
-            var servers = directory.Servers;
-            _servers.Clear();
-            foreach (var server in servers) _servers.Add(server);
-            _serverView?.Refresh();
-            ListStatusText.Text = $"{servers.Count:N0} نقطهٔ اتصال یکتا از {directory.SuccessfulSources.Count} مسیر دریافت شد؛ در حال بررسی سرورها…";
-            FooterStatusText.Text = "در حال بررسی دسترسی مسیرهای سرور";
-
-            // Probe a practical shortlist; all discovered relays remain visible in the table.
-            var candidates = servers
-                .OrderBy(s => s.RestrictedNetworkPriority)
-                .ThenByDescending(s => s.Score)
-                .ThenByDescending(s => s.SpeedBitsPerSecond)
-                .Take(160)
+            var candidates = directory.Servers
+                .OrderBy(server => server.RestrictedNetworkPriority)
+                .ThenByDescending(server => server.Score)
+                .ThenByDescending(server => server.SpeedBitsPerSecond)
                 .ToArray();
-            await _probe.ProbeManyAsync(candidates, maxConcurrency: 24);
+
+            ListStatusText.Text =
+                $"{candidates.Length:N0} سرور یکتا دریافت شد؛ در حال آزمایش واقعی handshake و احراز هویت OpenVPN…";
+            FooterStatusText.Text = "سرورهای مرده و پروفایل‌های نامعتبر از فهرست حذف خواهند شد.";
+
+            var verified = await _probe.ValidateManyAsync(
+                candidates,
+                maxConcurrency: 16,
+                perServerTimeout: TimeSpan.FromSeconds(9),
+                progress: (done, total, server) =>
+                {
+                    Dispatcher.BeginInvoke(new Action(() =>
+                    {
+                        if (_shutdownInProgress) return;
+                        ListStatusText.Text = $"آزمایش سرورها: {done:N0} از {total:N0} — {server.IpAddress}";
+                    }));
+                });
+
+            foreach (var server in verified
+                         .OrderBy(server => server.RestrictedNetworkPriority)
+                         .ThenBy(server => server.MeasuredLatencyMs ?? int.MaxValue)
+                         .ThenByDescending(server => server.SpeedBitsPerSecond)
+                         .ThenByDescending(server => server.Score))
+                _servers.Add(server);
+
+            _serverView?.Refresh();
             ServerGrid.Items.Refresh();
-            var mirrorWarning = directory.FailedSources.Count == 0 ? "" : $"؛ {directory.FailedSources.Count} مسیر دریافت ناموفق بود";
-            ListStatusText.Text = $"{servers.Count:N0} نقطهٔ اتصال یکتا از {directory.SuccessfulSources.Count} مسیر دریافت شد؛ {candidates.Count(s => s.IsReachable):N0} مورد به بررسی اولیه پاسخ دادند{mirrorWarning}.";
-            FooterStatusText.Text = "فهرست ادغام و سرورهای تکراری حذف شدند";
+
+            var failedSources = directory.FailedSources.Count == 0
+                ? ""
+                : $"؛ {directory.FailedSources.Count} مسیر دریافت ناموفق بود";
+            ListStatusText.Text =
+                $"{verified.Count:N0} سرور از {candidates.Length:N0} سرور دریافت‌شده آزمون OpenVPN را با موفقیت گذراندند{failedSources}.";
+            FooterStatusText.Text = verified.Count == 0
+                ? "هیچ سرور فعالی پیدا نشد؛ فهرست را دوباره تازه کنید."
+                : "فقط سرورهایی که handshake واقعی OpenVPN داشتند نمایش داده می‌شوند.";
         }
         catch (Exception ex)
         {
-            ListStatusText.Text = "دریافت فهرست ناموفق بود.";
-            FooterStatusText.Text = "خطا در دریافت سرورها";
-            MessageBox.Show(this, ex.Message, "خطا در دریافت سرورها", MessageBoxButton.OK, MessageBoxImage.Warning);
+            _servers.Clear();
+            _serverView?.Refresh();
+            ServerGrid.Items.Refresh();
+            ListStatusText.Text = "دریافت یا آزمایش فهرست سرورها ناموفق بود.";
+            FooterStatusText.Text = "خطا در دریافت یا اعتبارسنجی سرورها";
+            MessageBox.Show(this, ex.Message, "خطا در بررسی سرورها",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
         }
-        finally { SetBusy(false); }
+        finally
+        {
+            SetBusy(false);
+        }
     }
 
     private bool FilterServer(object item)
@@ -137,36 +173,45 @@ public partial class MainWindow : Window
         if (_isConnected || _isConnecting || _isDisconnecting || _busy || _shutdownInProgress)
             return;
 
-        if (_servers.Count == 0)
+        // Always retrieve and retest the current directory for every Auto Connect request.
+        await RefreshServersAsync();
+        if (_servers.Count == 0 || _shutdownInProgress)
         {
-            await RefreshServersAsync();
-            if (_servers.Count == 0 || _shutdownInProgress) return;
+            if (!_shutdownInProgress)
+                MessageBox.Show(this,
+                    "هیچ سروری که آزمون اتصال OpenVPN را بگذراند پیدا نشد. اینترنت را بررسی و فهرست را دوباره تازه کنید.",
+                    "سرور فعالی پیدا نشد", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
         }
 
-        var best = _servers
+        var candidates = _servers
             .OrderBy(server => server.RestrictedNetworkPriority)
-            .ThenByDescending(server => server.IsReachable)
-            .ThenBy(server => server.MeasuredLatencyMs ??
-                (int)Math.Clamp(server.SourcePingMs ?? int.MaxValue, 0, int.MaxValue))
+            .ThenBy(server => server.MeasuredLatencyMs ?? int.MaxValue)
             .ThenByDescending(server => server.SpeedBitsPerSecond)
             .ThenByDescending(server => server.Score)
-            .Take(8)
             .ToArray();
 
         _isConnecting = true;
-        SetBusy(true, "اتصال خودکار: سرورها به‌ترتیب امتحان می‌شوند؛ برای لغو، «قطع اتصال» را بزنید.");
+        SetBusy(true,
+            $"اتصال خودکار: {candidates.Length:N0} سرور معتبر در صف آزمایش؛ برای لغو «قطع اتصال» را بزنید.");
+        var attempted = 0;
+        Exception? lastError = null;
         try
         {
-            Exception? lastError = null;
-            foreach (var server in best)
+            foreach (var server in candidates)
             {
                 if (_shutdownInProgress) break;
-                ListStatusText.Text = $"تلاش برای اتصال به {server.Country} — {server.IpAddress}:{server.Port} ({server.Protocol})";
+                attempted++;
+                ListStatusText.Text =
+                    $"تلاش {attempted:N0} از {candidates.Length:N0}: {server.Country} — {server.IpAddress}:{server.Port} ({server.Protocol})";
+                FooterStatusText.Text = "در حال اتصال و بررسی اینترنت واقعی داخل تونل…";
                 try
                 {
-                    await _openVpn.ConnectAsync(server);
+                    await _openVpn.ConnectAsync(
+                        server, connectionTimeout: TimeSpan.FromSeconds(20));
                     ServerGrid.SelectedItem = server;
-                    ListStatusText.Text = $"به {server.Country} متصل شدید.";
+                    ListStatusText.Text = $"اتصال اینترنت تأیید شد؛ متصل به {server.Country} — {server.IpAddress}.";
+                    FooterStatusText.Text = "VPN متصل است.";
                     return;
                 }
                 catch (OperationCanceledException ex)
@@ -177,18 +222,23 @@ public partial class MainWindow : Window
                 catch (Exception ex)
                 {
                     lastError = ex;
-                    AppendLog($"تلاش ناموفق {server.IpAddress}: {ex.Message}");
+                    server.IsReachable = false;
+                    server.ProbeStatus = "اتصال کامل ناموفق؛ از فهرست حذف شد";
+                    _servers.Remove(server);
+                    _serverView?.Refresh();
+                    AppendLog($"سرور {server.IpAddress} اتصال کامل نداشت: {ex.Message}");
                 }
             }
 
             if (!_shutdownInProgress && lastError is OperationCanceledException)
             {
-                ListStatusText.Text = "تلاش اتصال لغو شد؛ اتصال قبلی پاک‌سازی شد.";
+                ListStatusText.Text = "جست‌وجوی اتصال لغو شد و تونل قبلی پاک‌سازی شد.";
             }
-            else if (!_shutdownInProgress && lastError is not null)
+            else if (!_shutdownInProgress)
             {
                 MessageBox.Show(this,
-                    $"اتصال به سرورهای آزمایش‌شده ناموفق بود.\n{lastError.Message}",
+                    $"تمام {attempted:N0} سرور معتبر بررسی شدند، اما هیچ‌کدام اینترنت پایدار داخل تونل ندادند.\n" +
+                    $"{lastError?.Message ?? "سرور دیگری در فهرست باقی نمانده است."}",
                     "اتصال خودکار ناموفق", MessageBoxButton.OK, MessageBoxImage.Warning);
             }
         }
@@ -220,6 +270,10 @@ public partial class MainWindow : Window
         {
             SetConnectionState(false);
             ListStatusText.Text = "اتصال برقرار نشد.";
+            server.IsReachable = false;
+            server.ProbeStatus = "اتصال کامل ناموفق؛ از فهرست حذف شد";
+            _servers.Remove(server);
+            _serverView?.Refresh();
             AppendLog("خطای اتصال: " + ex.Message);
             if (!_shutdownInProgress)
                 MessageBox.Show(this, ex.Message, "اتصال ناموفق", MessageBoxButton.OK, MessageBoxImage.Warning);
@@ -297,7 +351,7 @@ public partial class MainWindow : Window
             await _openVpn.DisconnectAsync();
             MessageBox.Show(this, "فایل دانلود شد و SHA-256 آن تأیید شد. نصب‌کننده باز می‌شود؛ برنامه بسته خواهد شد.", "آمادهٔ نصب", MessageBoxButton.OK, MessageBoxImage.Information);
             UpdateService.LaunchInstallerAndExit(installer);
-            _allowClose = true;
+            _exitRequested = true;
             Close();
         }
         catch (Exception ex) { MessageBox.Show(this, ex.Message, "بررسی به‌روزرسانی ناموفق", MessageBoxButton.OK, MessageBoxImage.Warning); }
@@ -363,13 +417,13 @@ public partial class MainWindow : Window
             ServerGrid.Columns[2].Header = "IP";
             ServerGrid.Columns[3].Header = "Protocol";
             ServerGrid.Columns[4].Header = "Port";
-            ServerGrid.Columns[5].Header = "Measured ping";
+            ServerGrid.Columns[5].Header = "Handshake time";
             ServerGrid.Columns[6].Header = "Source ping";
             ServerGrid.Columns[7].Header = "Advertised speed";
             ServerGrid.Columns[8].Header = "Users";
             ServerGrid.Columns[9].Header = "Uptime";
             ServerGrid.Columns[10].Header = "Source score";
-            ServerGrid.Columns[11].Header = "Probe status";
+            ServerGrid.Columns[11].Header = "Validation";
             ServerGrid.Columns[12].Header = "Directory sources";
             ConnectionStatusText.Text = _isConnected ? "● Connected" : "● Disconnected";
             FooterInfoText.Text = "Server directory: VPN Gate + GitHub/CDN mirrors  |  Tunnel: OpenVPN Community";
@@ -403,13 +457,13 @@ public partial class MainWindow : Window
             ServerGrid.Columns[2].Header = "IP";
             ServerGrid.Columns[3].Header = "پروتکل";
             ServerGrid.Columns[4].Header = "پورت";
-            ServerGrid.Columns[5].Header = "پینگ واقعی";
+            ServerGrid.Columns[5].Header = "زمان handshake";
             ServerGrid.Columns[6].Header = "پینگ منبع";
             ServerGrid.Columns[7].Header = "سرعت اعلامی";
             ServerGrid.Columns[8].Header = "کاربران";
             ServerGrid.Columns[9].Header = "مدت فعالیت";
             ServerGrid.Columns[10].Header = "امتیاز منبع";
-            ServerGrid.Columns[11].Header = "وضعیت بررسی";
+            ServerGrid.Columns[11].Header = "وضعیت اعتبارسنجی";
             ServerGrid.Columns[12].Header = "مسیرهای فهرست";
             ConnectionStatusText.Text = _isConnected ? "● متصل" : "● قطع";
             FooterInfoText.Text = "فهرست: VPN Gate + آینه‌های GitHub/CDN  |  تونل: OpenVPN Community";
@@ -487,7 +541,7 @@ public partial class MainWindow : Window
             _trayDisconnectItem = new Forms.ToolStripMenuItem();
             _trayDisconnectItem.Click += async (_, _) => await DisconnectVpnAsync();
             _trayExitItem = new Forms.ToolStripMenuItem();
-            _trayExitItem.Click += (_, _) => Dispatcher.BeginInvoke(new Action(Close));
+            _trayExitItem.Click += (_, _) => Dispatcher.BeginInvoke(new Action(() => { _exitRequested = true; Close(); }));
 
             _trayMenu.Items.Add(_trayShowItem);
             _trayMenu.Items.Add(new Forms.ToolStripSeparator());
@@ -552,6 +606,23 @@ public partial class MainWindow : Window
     private async void Window_Closing(object? sender, CancelEventArgs e)
     {
         if (_allowClose) return;
+
+        // The X button minimizes to the taskbar instead of terminating the application.
+        // Full exit is available explicitly from the notification-area menu.
+        if (!_exitRequested)
+        {
+            e.Cancel = true;
+            WindowState = WindowState.Minimized;
+            ShowInTaskbar = true;
+            _trayIcon?.ShowBalloonTip(
+                1200, "Raahat VPN",
+                _isEnglish
+                    ? "The application is still running. Use the tray menu to exit."
+                    : "برنامه همچنان فعال است؛ برای خروج کامل از منوی آیکون کنار ساعت استفاده کنید.",
+                Forms.ToolTipIcon.Info);
+            return;
+        }
+
         e.Cancel = true;
         if (_shutdownInProgress) return;
 
@@ -559,7 +630,7 @@ public partial class MainWindow : Window
         SetBusy(true, "در حال قطع امن VPN و خروج از برنامه…");
         try
         {
-            // Always await cleanup, including when the user closes the window during a handshake.
+            // Always await cleanup, including when the user exits during a handshake.
             await _openVpn.DisposeAsync();
         }
         catch (Exception ex)

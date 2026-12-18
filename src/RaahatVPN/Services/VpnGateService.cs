@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Net;
 using System.Net.Http;
+using System.Net.Http.Headers;
 using System.Text;
 using RaahatVPN.Models;
 
@@ -33,7 +34,7 @@ public sealed class VpnGateService
             AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate
         };
         var client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(14) };
-        client.DefaultRequestHeaders.UserAgent.ParseAdd("RaahatVPN/0.0.6 (Windows; server-directory)");
+        client.DefaultRequestHeaders.UserAgent.ParseAdd("RaahatVPN/0.0.8 (Windows; server-directory)");
         client.DefaultRequestHeaders.Accept.ParseAdd("text/csv,text/plain,*/*");
         return client;
     }
@@ -70,8 +71,22 @@ public sealed class VpnGateService
     {
         try
         {
-            using var response = await Client.GetAsync(
-                source.Address, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+            // Do not reuse a cached directory snapshot. Each refresh requests a fresh
+            // upstream response, including when the host is behind a CDN mirror.
+            var address = new UriBuilder(source.Address)
+            {
+                Query = "raahat_refresh=" + Guid.NewGuid().ToString("N")
+            }.Uri;
+            using var request = new HttpRequestMessage(HttpMethod.Get, address);
+            request.Headers.CacheControl = new CacheControlHeaderValue
+            {
+                NoCache = true,
+                NoStore = true
+            };
+            request.Headers.Pragma.ParseAdd("no-cache");
+
+            using var response = await Client.SendAsync(
+                request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
             response.EnsureSuccessStatusCode();
 
             if (response.Content.Headers.ContentLength is long length && (length <= 0 || length > 20_000_000))

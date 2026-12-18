@@ -71,7 +71,7 @@ public sealed class OpenVpnService : IAsyncDisposable
         return process.ExitCode;
     }
 
-    public async Task ConnectAsync(VpnServer server, CancellationToken cancellationToken = default)
+    public async Task ConnectAsync(VpnServer server, TimeSpan? connectionTimeout = null, CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         await _gate.WaitAsync(cancellationToken);
@@ -140,7 +140,7 @@ public sealed class OpenVpnService : IAsyncDisposable
             _process.BeginErrorReadLine();
             LogReceived?.Invoke($"در حال اتصال به {server.Country} — {server.IpAddress}:{server.Port} ({server.Protocol.ToUpperInvariant()})");
 
-            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+            using var timeout = new CancellationTokenSource(connectionTimeout ?? TimeSpan.FromSeconds(45));
             using var attempt = CancellationTokenSource.CreateLinkedTokenSource(connectToken, timeout.Token);
             try
             {
@@ -151,7 +151,7 @@ public sealed class OpenVpnService : IAsyncDisposable
             catch (OperationCanceledException) when (timeout.IsCancellationRequested && !connectToken.IsCancellationRequested)
             {
                 await StopProcessAsync();
-                throw new TimeoutException("در ۴۵ ثانیه اتصال برقرار نشد. سرور دیگری را امتحان کنید.");
+                throw new TimeoutException($"در {((connectionTimeout ?? TimeSpan.FromSeconds(45)).TotalSeconds):0} ثانیه اتصال برقرار نشد. سرور دیگری را امتحان کنید.");
             }
             catch
             {
@@ -174,6 +174,152 @@ public sealed class OpenVpnService : IAsyncDisposable
         }
     }
 
+    public static async Task<int?> ValidateServerAsync(
+        VpnServer server,
+        TimeSpan timeout,
+        CancellationToken cancellationToken = default)
+    {
+        var executable = FindOpenVpn();
+        if (executable is null)
+            throw new FileNotFoundException("OpenVPN Community پیدا نشد؛ پیش از بررسی سرورها باید OpenVPN نصب باشد.");
+
+        var root = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "RaahatVPN", "ServerChecks");
+        Directory.CreateDirectory(root);
+        var session = Path.Combine(root, Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(session);
+
+        var configPath = Path.Combine(session, "check.ovpn");
+        var authPath = Path.Combine(session, "auth.txt");
+        var passwordPath = Path.Combine(session, "management.pass");
+        var managementPort = GetFreeLoopbackPort();
+        var managementPassword = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
+        Process? process = null;
+        var completed = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var timer = System.Diagnostics.Stopwatch.StartNew();
+
+        void ObserveLine(string? raw)
+        {
+            if (string.IsNullOrWhiteSpace(raw)) return;
+            var line = raw.Trim();
+            if (line.Contains("Initialization Sequence Completed", StringComparison.OrdinalIgnoreCase))
+                completed.TrySetResult(true);
+            else if (line.Contains("AUTH_FAILED", StringComparison.OrdinalIgnoreCase) ||
+                     line.Contains("Exiting due to fatal error", StringComparison.OrdinalIgnoreCase) ||
+                     line.Contains("Options error", StringComparison.OrdinalIgnoreCase) ||
+                     line.Contains("VERIFY ERROR", StringComparison.OrdinalIgnoreCase))
+                completed.TrySetResult(false);
+        }
+
+        try
+        {
+            await File.WriteAllTextAsync(authPath, "vpn\\nvpn\\n", new UTF8Encoding(false), cancellationToken);
+            await File.WriteAllTextAsync(passwordPath, managementPassword + Environment.NewLine,
+                new UTF8Encoding(false), cancellationToken);
+            var profile = BuildSafeProfile(server, authPath, probeOnly: true);
+            await File.WriteAllTextAsync(configPath, profile, new UTF8Encoding(false), cancellationToken);
+
+            var start = new ProcessStartInfo
+            {
+                FileName = executable,
+                WorkingDirectory = session,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true
+            };
+            start.ArgumentList.Add("--config");
+            start.ArgumentList.Add(configPath);
+            start.ArgumentList.Add("--auth-nocache");
+            start.ArgumentList.Add("--management");
+            start.ArgumentList.Add("127.0.0.1");
+            start.ArgumentList.Add(managementPort.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            start.ArgumentList.Add(passwordPath);
+            start.ArgumentList.Add("--connect-retry-max");
+            start.ArgumentList.Add("1");
+            start.ArgumentList.Add("--verb");
+            start.ArgumentList.Add("3");
+
+            process = new Process { StartInfo = start, EnableRaisingEvents = true };
+            process.OutputDataReceived += (_, args) => ObserveLine(args.Data);
+            process.ErrorDataReceived += (_, args) => ObserveLine(args.Data);
+            process.Exited += (_, _) => completed.TrySetResult(false);
+
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!process.Start())
+                return null;
+
+            process.BeginOutputReadLine();
+            process.BeginErrorReadLine();
+
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            linked.CancelAfter(timeout);
+            bool passed;
+            try
+            {
+                passed = await completed.Task.WaitAsync(linked.Token);
+            }
+            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+            {
+                passed = false;
+            }
+
+            timer.Stop();
+            return passed ? (int)Math.Clamp(timer.ElapsedMilliseconds, 1, int.MaxValue) : null;
+        }
+        finally
+        {
+            if (process is not null)
+            {
+                try
+                {
+                    if (!process.HasExited)
+                    {
+                        var stopped = false;
+                        for (var retry = 0; retry < 4 && !stopped; retry++)
+                        {
+                            stopped = await TrySendManagementSignalAsync(
+                                managementPort, managementPassword, CancellationToken.None);
+                            if (!stopped) await Task.Delay(150);
+                        }
+
+                        if (stopped)
+                        {
+                            try { await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(3)); }
+                            catch (TimeoutException)
+                            {
+                                if (!process.HasExited) process.Kill(entireProcessTree: true);
+                                await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(3));
+                            }
+                        }
+                        else
+                        {
+                            process.Kill(entireProcessTree: true);
+                            await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(3));
+                        }
+                    }
+                }
+                catch
+                {
+                    try
+                    {
+                        if (!process.HasExited) process.Kill(entireProcessTree: true);
+                        await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(3));
+                    }
+                    catch { }
+                }
+                finally
+                {
+                    process.Dispose();
+                }
+            }
+
+            try { if (Directory.Exists(session)) Directory.Delete(session, recursive: true); }
+            catch { }
+        }
+    }
+
     private void OnOutput(object sender, DataReceivedEventArgs e)
     {
         if (string.IsNullOrWhiteSpace(e.Data)) return;
@@ -187,7 +333,7 @@ public sealed class OpenVpnService : IAsyncDisposable
             _connected?.TrySetException(new InvalidOperationException(line));
     }
 
-    private static string BuildSafeProfile(VpnServer server, string authPath)
+    private static string BuildSafeProfile(VpnServer server, string authPath, bool probeOnly = false)
     {
         if (!IPAddress.TryParse(server.IpAddress, out _)) throw new InvalidDataException("آدرس سرور معتبر نیست.");
         if (server.Port is < 1 or > 65535) throw new InvalidDataException("درگاه سرور معتبر نیست.");
@@ -201,7 +347,7 @@ public sealed class OpenVpnService : IAsyncDisposable
 
         var output = new StringBuilder();
         output.AppendLine("client");
-        output.AppendLine("dev tun");
+        output.AppendLine(probeOnly ? "dev null" : "dev tun");
         output.AppendLine($"proto {server.Protocol.ToLowerInvariant()}");
         output.AppendLine($"remote {server.IpAddress} {server.Port}");
 
@@ -277,14 +423,23 @@ public sealed class OpenVpnService : IAsyncDisposable
         output.AppendLine("persist-key");
         output.AppendLine("persist-tun");
         output.AppendLine("remote-cert-tls server");
-        output.AppendLine("redirect-gateway def1");
-        if (!hasDns)
+        if (probeOnly)
         {
-            output.AppendLine("dhcp-option DNS 1.1.1.1");
-            output.AppendLine("dhcp-option DNS 8.8.8.8");
+            // Validate the TLS/authentication handshake without creating a TUN adapter
+            // or changing the Windows routing table/DNS settings.
+            output.AppendLine("route-nopull");
         }
-        output.AppendLine("block-outside-dns");
-        output.AppendLine("register-dns");
+        else
+        {
+            output.AppendLine("redirect-gateway def1");
+            if (!hasDns)
+            {
+                output.AppendLine("dhcp-option DNS 1.1.1.1");
+                output.AppendLine("dhcp-option DNS 8.8.8.8");
+            }
+            output.AppendLine("block-outside-dns");
+            output.AppendLine("register-dns");
+        }
         output.AppendLine("verb 3");
         return output.ToString();
     }
