@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.0.7 — Reliable disconnect, taskbar identity and tray controls
+
+- Set the Raahat logo as the WPF window/taskbar icon and explicitly keep the main window visible in the Windows taskbar.
+- Add a Windows notification-area icon with double-click restore and a right-click menu for open, connect-to-best, disconnect and exit.
+- Keep minimize behavior standard: the application remains available as a taskbar button; closing via X or tray Exit performs a full orderly shutdown.
+- Add a password-protected OpenVPN management endpoint bound only to 127.0.0.1, using a random per-session password and ephemeral local port.
+- Request OpenVPN SIGTERM through its management interface and wait for it to exit cleanly before falling back to force-stop.
+- Allow a disconnect request to cancel an in-progress connection attempt immediately.
+- Await process termination and session-file cleanup before reconnect or application exit.
+- Increment app, updater and installer version to 0.0.7.
+
+
+
 ## 0.0.6 — Multi-source directory and connection reliability
 
 - Query the official VPN Gate API plus GitHub/CDN mirrors concurrently, so blocked or unreachable directory hosts can fall back to other delivery paths.

@@ -4,6 +4,13 @@ using System.Diagnostics;
 using System.Windows;
 using System.Windows.Data;
 using System.Windows.Media;
+using Forms = System.Windows.Forms;
+using Drawing = System.Drawing;
+using MessageBox = System.Windows.MessageBox;
+using MessageBoxButton = System.Windows.MessageBoxButton;
+using MessageBoxImage = System.Windows.MessageBoxImage;
+using MessageBoxResult = System.Windows.MessageBoxResult;
+using Color = System.Windows.Media.Color;
 using RaahatVPN.Models;
 using RaahatVPN.Services;
 
@@ -19,17 +26,28 @@ public partial class MainWindow : Window
     private AppSettings _settings = new();
     private ICollectionView? _serverView;
     private bool _isConnected;
+    private bool _isConnecting;
+    private bool _isDisconnecting;
+    private bool _shutdownInProgress;
     private bool _allowClose;
     private bool _busy;
     private bool _isEnglish;
+    private Forms.NotifyIcon? _trayIcon;
+    private Drawing.Icon? _trayIconImage;
+    private Forms.ContextMenuStrip? _trayMenu;
+    private Forms.ToolStripMenuItem? _trayShowItem;
+    private Forms.ToolStripMenuItem? _trayConnectItem;
+    private Forms.ToolStripMenuItem? _trayDisconnectItem;
+    private Forms.ToolStripMenuItem? _trayExitItem;
 
     public MainWindow()
     {
         InitializeComponent();
+        InitializeTrayIcon();
         ServerGrid.ItemsSource = _servers;
         _serverView = CollectionViewSource.GetDefaultView(_servers);
         _serverView.Filter = FilterServer;
-        var appVersion = typeof(MainWindow).Assembly.GetName().Version?.ToString(3) ?? "0.0.6";
+        var appVersion = typeof(MainWindow).Assembly.GetName().Version?.ToString(3) ?? "0.0.7";
         HeaderVersionText.Text = appVersion;
         FooterVersionText.Text = $"راحت VPN {appVersion}";
         _openVpn.LogReceived += OnVpnLog;
@@ -112,28 +130,37 @@ public partial class MainWindow : Window
     }
 
     private async void AutoConnectButton_Click(object sender, RoutedEventArgs e)
+        => await AutoConnectToBestServerAsync();
+
+    private async Task AutoConnectToBestServerAsync()
     {
-        if (_isConnected || _busy) return;
+        if (_isConnected || _isConnecting || _isDisconnecting || _busy || _shutdownInProgress)
+            return;
+
         if (_servers.Count == 0)
         {
             await RefreshServersAsync();
-            if (_servers.Count == 0) return;
+            if (_servers.Count == 0 || _shutdownInProgress) return;
         }
+
         var best = _servers
-            .OrderBy(s => s.RestrictedNetworkPriority)
-            .ThenByDescending(s => s.IsReachable)
-            .ThenBy(s => s.MeasuredLatencyMs ?? (int)Math.Clamp(s.SourcePingMs ?? int.MaxValue, 0, int.MaxValue))
-            .ThenByDescending(s => s.SpeedBitsPerSecond)
-            .ThenByDescending(s => s.Score)
+            .OrderBy(server => server.RestrictedNetworkPriority)
+            .ThenByDescending(server => server.IsReachable)
+            .ThenBy(server => server.MeasuredLatencyMs ??
+                (int)Math.Clamp(server.SourcePingMs ?? int.MaxValue, 0, int.MaxValue))
+            .ThenByDescending(server => server.SpeedBitsPerSecond)
+            .ThenByDescending(server => server.Score)
             .Take(8)
             .ToArray();
 
-        SetBusy(true, "اتصال خودکار: ابتدا مسیرهای سازگارتر با شبکه‌های محدود و سپس گزینه‌های جایگزین آزمایش می‌شوند…");
+        _isConnecting = true;
+        SetBusy(true, "اتصال خودکار: سرورها به‌ترتیب امتحان می‌شوند؛ برای لغو، «قطع اتصال» را بزنید.");
         try
         {
             Exception? lastError = null;
             foreach (var server in best)
             {
+                if (_shutdownInProgress) break;
                 ListStatusText.Text = $"تلاش برای اتصال به {server.Country} — {server.IpAddress}:{server.Port} ({server.Protocol})";
                 try
                 {
@@ -142,47 +169,96 @@ public partial class MainWindow : Window
                     ListStatusText.Text = $"به {server.Country} متصل شدید.";
                     return;
                 }
+                catch (OperationCanceledException ex)
+                {
+                    lastError = ex;
+                    break;
+                }
                 catch (Exception ex)
                 {
                     lastError = ex;
                     AppendLog($"تلاش ناموفق {server.IpAddress}: {ex.Message}");
                 }
             }
-            MessageBox.Show(this, $"اتصال به سرورهای آزمایش‌شده ناموفق بود.\n{lastError?.Message}", "اتصال خودکار ناموفق", MessageBoxButton.OK, MessageBoxImage.Warning);
+
+            if (!_shutdownInProgress && lastError is OperationCanceledException)
+            {
+                ListStatusText.Text = "تلاش اتصال لغو شد؛ اتصال قبلی پاک‌سازی شد.";
+            }
+            else if (!_shutdownInProgress && lastError is not null)
+            {
+                MessageBox.Show(this,
+                    $"اتصال به سرورهای آزمایش‌شده ناموفق بود.\n{lastError.Message}",
+                    "اتصال خودکار ناموفق", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
         }
-        finally { SetBusy(false); }
+        finally
+        {
+            _isConnecting = false;
+            SetBusy(false);
+        }
     }
 
     private async Task ConnectOneAsync(VpnServer server)
     {
-        if (_busy || _isConnected) return;
-        SetBusy(true, "در حال برقراری تونل OpenVPN…");
+        if (_busy || _isConnected || _isConnecting || _isDisconnecting || _shutdownInProgress) return;
+        _isConnecting = true;
+        SetBusy(true, "در حال برقراری تونل OpenVPN… برای لغو، «قطع اتصال» را بزنید.");
         try
         {
             await _openVpn.ConnectAsync(server);
             ListStatusText.Text = $"اتصال به {server.Country} برقرار شد.";
             AppendLog("اتصال با موفقیت کامل شد.");
         }
+        catch (OperationCanceledException)
+        {
+            SetConnectionState(false);
+            if (!_shutdownInProgress)
+                ListStatusText.Text = "اتصال لغو شد؛ منابع شبکه در حال بازیابی هستند.";
+        }
         catch (Exception ex)
         {
             SetConnectionState(false);
             ListStatusText.Text = "اتصال برقرار نشد.";
             AppendLog("خطای اتصال: " + ex.Message);
-            MessageBox.Show(this, ex.Message, "اتصال ناموفق", MessageBoxButton.OK, MessageBoxImage.Warning);
+            if (!_shutdownInProgress)
+                MessageBox.Show(this, ex.Message, "اتصال ناموفق", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
-        finally { SetBusy(false); }
+        finally
+        {
+            _isConnecting = false;
+            SetBusy(false);
+        }
     }
 
     private async void DisconnectButton_Click(object sender, RoutedEventArgs e)
+        => await DisconnectVpnAsync();
+
+    private async Task DisconnectVpnAsync()
     {
-        SetBusy(true, "در حال قطع اتصال…");
+        if (_isDisconnecting || _shutdownInProgress) return;
+        if (!_isConnecting && !_isConnected && !_openVpn.IsRunning) return;
+
+        _isDisconnecting = true;
+        SetBusy(true, _isConnecting
+            ? "در حال لغو اتصال و پاک‌سازی تونل…"
+            : "در حال قطع کنترل‌شده VPN و بازیابی شبکه…");
         try
         {
             await _openVpn.DisconnectAsync();
-            ListStatusText.Text = "VPN قطع شد.";
+            ListStatusText.Text = "VPN قطع شد؛ فرایند OpenVPN متوقف و نشست پاک‌سازی شد.";
+            FooterStatusText.Text = "اتصال قطع است و شبکه به حالت عادی برگشته است.";
         }
-        catch (Exception ex) { MessageBox.Show(this, ex.Message, "خطا", MessageBoxButton.OK, MessageBoxImage.Warning); }
-        finally { SetBusy(false); SetConnectionState(false); }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, ex.Message, "خطا در قطع اتصال", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+        finally
+        {
+            _isDisconnecting = false;
+            SetConnectionState(false);
+            SetBusy(false);
+        }
     }
 
     private async void SaveSettingsButton_Click(object sender, RoutedEventArgs e)
@@ -339,6 +415,9 @@ public partial class MainWindow : Window
             FooterInfoText.Text = "فهرست: VPN Gate + آینه‌های GitHub/CDN  |  تونل: OpenVPN Community";
             FooterVersionText.Text = $"راحت VPN {HeaderVersionText.Text}";
         }
+
+        UpdateTrayLanguage();
+        UpdateTrayState();
     }
 
     private void OnVpnLog(string line) => Dispatcher.BeginInvoke(new Action(() => AppendLog(line)));
@@ -352,39 +431,155 @@ public partial class MainWindow : Window
     {
         _isConnected = connected;
         ConnectionStatusText.Text = connected ? "● متصل" : "● قطع";
-        ConnectionStatusText.Foreground = connected ? new SolidColorBrush(Color.FromRgb(14, 159, 110)) : new SolidColorBrush(Color.FromRgb(180, 35, 24));
-        DisconnectButton.IsEnabled = connected;
-        ConnectButton.IsEnabled = !connected && !_busy;
-        AutoConnectButton.IsEnabled = !connected && !_busy;
+        ConnectionStatusText.Foreground = connected
+            ? new SolidColorBrush(Color.FromRgb(14, 159, 110))
+            : new SolidColorBrush(Color.FromRgb(180, 35, 24));
+        UpdateTrayState();
+        UpdateActionButtons();
     }
 
     private void SetBusy(bool busy, string? message = null)
     {
         _busy = busy;
-        if (!string.IsNullOrWhiteSpace(message)) FooterStatusText.Text = message;
-        RefreshButton.IsEnabled = !busy && !_isConnected;
-        ConnectButton.IsEnabled = !busy && !_isConnected;
-        AutoConnectButton.IsEnabled = !busy && !_isConnected;
-        DisconnectButton.IsEnabled = !busy && _isConnected;
-        SaveSettingsButton.IsEnabled = !busy;
-        CheckUpdateButton.IsEnabled = !busy;
-        InstallOpenVpnButton.IsEnabled = !busy;
+        if (!string.IsNullOrWhiteSpace(message))
+            FooterStatusText.Text = message;
+        UpdateActionButtons();
     }
 
-    private async void Window_Closing(object? sender, CancelEventArgs e)
+    private void UpdateActionButtons()
+    {
+        var blocked = _busy || _isConnecting || _isDisconnecting || _shutdownInProgress;
+        RefreshButton.IsEnabled = !blocked && !_isConnected;
+        ConnectButton.IsEnabled = !blocked && !_isConnected;
+        AutoConnectButton.IsEnabled = !blocked && !_isConnected;
+        DisconnectButton.IsEnabled = !_isDisconnecting && !_shutdownInProgress &&
+            (_isConnecting || (!blocked && _isConnected));
+        SaveSettingsButton.IsEnabled = !blocked;
+        CheckUpdateButton.IsEnabled = !blocked;
+        InstallOpenVpnButton.IsEnabled = !blocked;
+        UpdateTrayState();
+    }
+
+    private void InitializeTrayIcon()
+    {
+        try
+        {
+            var executable = Environment.ProcessPath;
+            if (!string.IsNullOrWhiteSpace(executable))
+                _trayIconImage = Drawing.Icon.ExtractAssociatedIcon(executable);
+            _trayIconImage ??= (Drawing.Icon)Drawing.SystemIcons.Application.Clone();
+
+            _trayIcon ??= new Forms.NotifyIcon
+            {
+                Icon = _trayIconImage,
+                Text = "Raahat VPN",
+                Visible = true
+            };
+
+            _trayMenu = new Forms.ContextMenuStrip
+            {
+                RightToLeft = _isEnglish ? Forms.RightToLeft.No : Forms.RightToLeft.Yes
+            };
+            _trayShowItem = new Forms.ToolStripMenuItem();
+            _trayShowItem.Click += (_, _) => Dispatcher.BeginInvoke(new Action(RestoreWindow));
+            _trayConnectItem = new Forms.ToolStripMenuItem();
+            _trayConnectItem.Click += async (_, _) => await AutoConnectToBestServerAsync();
+            _trayDisconnectItem = new Forms.ToolStripMenuItem();
+            _trayDisconnectItem.Click += async (_, _) => await DisconnectVpnAsync();
+            _trayExitItem = new Forms.ToolStripMenuItem();
+            _trayExitItem.Click += (_, _) => Dispatcher.BeginInvoke(new Action(Close));
+
+            _trayMenu.Items.Add(_trayShowItem);
+            _trayMenu.Items.Add(new Forms.ToolStripSeparator());
+            _trayMenu.Items.Add(_trayConnectItem);
+            _trayMenu.Items.Add(_trayDisconnectItem);
+            _trayMenu.Items.Add(new Forms.ToolStripSeparator());
+            _trayMenu.Items.Add(_trayExitItem);
+            _trayMenu.Opening += (_, _) => UpdateTrayState();
+
+            _trayIcon.ContextMenuStrip = _trayMenu;
+            _trayIcon.DoubleClick += (_, _) => Dispatcher.BeginInvoke(new Action(RestoreWindow));
+            UpdateTrayLanguage();
+            UpdateTrayState();
+        }
+        catch (Exception ex)
+        {
+            AppendLog("ساخت آیکون سینی ویندوز ناموفق بود: " + ex.Message);
+        }
+    }
+
+    private void UpdateTrayLanguage()
+    {
+        if (_trayMenu is not null)
+            _trayMenu.RightToLeft = _isEnglish ? Forms.RightToLeft.No : Forms.RightToLeft.Yes;
+        if (_trayShowItem is null) return;
+        _trayShowItem.Text = _isEnglish ? "Open Raahat VPN" : "نمایش راحت VPN";
+        if (_trayConnectItem is not null)
+            _trayConnectItem.Text = _isEnglish ? "Connect to best server" : "اتصال خودکار به بهترین سرور";
+        if (_trayDisconnectItem is not null)
+            _trayDisconnectItem.Text = _isEnglish ? "Disconnect VPN" : "قطع اتصال VPN";
+        if (_trayExitItem is not null)
+            _trayExitItem.Text = _isEnglish ? "Exit" : "خروج";
+    }
+
+    private void UpdateTrayState()
+    {
+        if (_trayIcon is not null)
+        {
+            var state = _isConnected ? "Connected" : _isConnecting ? "Connecting" : "Disconnected";
+            _trayIcon.Text = $"Raahat VPN - {state}";
+        }
+
+        var blocked = _busy || _isConnecting || _isDisconnecting || _shutdownInProgress;
+        if (_trayConnectItem is not null)
+            _trayConnectItem.Enabled = !blocked && !_isConnected;
+        if (_trayDisconnectItem is not null)
+            _trayDisconnectItem.Enabled = !_isDisconnecting && !_shutdownInProgress &&
+                (_isConnecting || _isConnected);
+    }
+
+    private void RestoreWindow()
+    {
+        if (!IsVisible) Show();
+        if (WindowState == WindowState.Minimized)
+            WindowState = WindowState.Normal;
+        Activate();
+        Topmost = true;
+        Topmost = false;
+        Focus();
+    }
+
+remove unused menu handler    private async void Window_Closing(object? sender, CancelEventArgs e)
     {
         if (_allowClose) return;
-        if (_openVpn.IsRunning)
+        e.Cancel = true;
+        if (_shutdownInProgress) return;
+
+        _shutdownInProgress = true;
+        SetBusy(true, "در حال قطع امن VPN و خروج از برنامه…");
+        try
         {
-            e.Cancel = true;
-            _allowClose = true;
-            try { await _openVpn.DisconnectAsync(); }
-            finally { await _openVpn.DisposeAsync(); Close(); }
-        }
-        else
-        {
-            _allowClose = true;
+            // Always await cleanup, including when the user closes the window during a handshake.
             await _openVpn.DisposeAsync();
+        }
+        catch (Exception ex)
+        {
+            AppendLog("خطا هنگام بستن VPN: " + ex.Message);
+        }
+        finally
+        {
+            if (_trayIcon is not null)
+            {
+                _trayIcon.Visible = false;
+                _trayIcon.Dispose();
+                _trayIcon = null;
+            }
+            _trayMenu?.Dispose();
+            _trayMenu = null;
+            _trayIconImage?.Dispose();
+            _trayIconImage = null;
+            _allowClose = true;
+            Close();
         }
     }
 }

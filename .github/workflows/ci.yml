@@ -78,7 +78,7 @@ jobs:
           $versionMatch = [regex]::Match((Get-Content 'src/RaahatVPN/RaahatVPN.csproj' -Raw), '<Version>([^<]+)</Version>')
           if (-not $versionMatch.Success) { throw 'App version was not found in the project file' }
           $version = $versionMatch.Groups[1].Value
-          $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\\ISCC.exe'
+          $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
           if (-not (Test-Path $iscc)) { throw "ISCC.exe not found: $iscc" }
           New-Item -ItemType Directory -Force -Path artifacts/installer | Out-Null
           & $iscc "/DAppVersion=$version" installer/RaahatVPN.iss

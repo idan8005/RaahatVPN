@@ -2,6 +2,8 @@ using System.Diagnostics;
 using System.Net;
 using System.Text;
 using System.Net.Http;
+using System.Net.Sockets;
+using System.Security.Cryptography;
 using RaahatVPN.Models;
 
 namespace RaahatVPN.Services;
@@ -29,7 +31,12 @@ public sealed class OpenVpnService : IAsyncDisposable
     private Process? _process;
     private string? _sessionDirectory;
     private TaskCompletionSource<bool>? _connected;
+    private CancellationTokenSource? _connectionCancellation;
     private readonly SemaphoreSlim _gate = new(1, 1);
+    private int? _managementPort;
+    private string? _managementPassword;
+    private bool _processStarted;
+    private bool _disposed;
 
     public bool IsRunning => _process is { HasExited: false };
     public event Action<string>? LogReceived;
@@ -66,7 +73,11 @@ public sealed class OpenVpnService : IAsyncDisposable
 
     public async Task ConnectAsync(VpnServer server, CancellationToken cancellationToken = default)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         await _gate.WaitAsync(cancellationToken);
+        using var connectCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        _connectionCancellation = connectCancellation;
+        var connectToken = connectCancellation.Token;
         try
         {
             if (IsRunning) throw new InvalidOperationException("یک اتصال VPN از قبل فعال است.");
@@ -81,12 +92,17 @@ public sealed class OpenVpnService : IAsyncDisposable
             Directory.CreateDirectory(_sessionDirectory);
             var configPath = Path.Combine(_sessionDirectory, "session.ovpn");
             var authPath = Path.Combine(_sessionDirectory, "auth.txt");
+            var managementPasswordPath = Path.Combine(_sessionDirectory, "management.pass");
+            _managementPort = GetFreeLoopbackPort();
+            _managementPassword = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
 
             // VPN Gate's public OpenVPN service uses the documented generic credentials.
             // They are written only to a short-lived local file, never to application settings.
-            await File.WriteAllTextAsync(authPath, "vpn\nvpn\n", new UTF8Encoding(false), cancellationToken);
+            await File.WriteAllTextAsync(authPath, "vpn\nvpn\n", new UTF8Encoding(false), connectToken);
+            await File.WriteAllTextAsync(managementPasswordPath, _managementPassword + Environment.NewLine,
+                new UTF8Encoding(false), connectToken);
             var profile = BuildSafeProfile(server, authPath);
-            await File.WriteAllTextAsync(configPath, profile, new UTF8Encoding(false), cancellationToken);
+            await File.WriteAllTextAsync(configPath, profile, new UTF8Encoding(false), connectToken);
 
             _connected = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
             var start = new ProcessStartInfo
@@ -101,6 +117,10 @@ public sealed class OpenVpnService : IAsyncDisposable
             start.ArgumentList.Add("--config");
             start.ArgumentList.Add(configPath);
             start.ArgumentList.Add("--auth-nocache");
+            start.ArgumentList.Add("--management");
+            start.ArgumentList.Add("127.0.0.1");
+            start.ArgumentList.Add(_managementPort.Value.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            start.ArgumentList.Add(managementPasswordPath);
             start.ArgumentList.Add("--verb");
             start.ArgumentList.Add("3");
             _process = new Process { StartInfo = start, EnableRaisingEvents = true };
@@ -115,19 +135,20 @@ public sealed class OpenVpnService : IAsyncDisposable
             };
 
             if (!_process.Start()) throw new InvalidOperationException("اجرای OpenVPN ناموفق بود.");
+            _processStarted = true;
             _process.BeginOutputReadLine();
             _process.BeginErrorReadLine();
             LogReceived?.Invoke($"در حال اتصال به {server.Country} — {server.IpAddress}:{server.Port} ({server.Protocol.ToUpperInvariant()})");
 
-            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            timeout.CancelAfter(TimeSpan.FromSeconds(45));
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+            using var attempt = CancellationTokenSource.CreateLinkedTokenSource(connectToken, timeout.Token);
             try
             {
-                await _connected.Task.WaitAsync(timeout.Token);
+                await _connected.Task.WaitAsync(attempt.Token);
                 LogReceived?.Invoke("تونل برقرار شد؛ در حال بررسی دسترسی واقعی به اینترنت…");
-                await VerifyTunnelInternetAsync(cancellationToken);
+                await VerifyTunnelInternetAsync(connectToken);
             }
-            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+            catch (OperationCanceledException) when (timeout.IsCancellationRequested && !connectToken.IsCancellationRequested)
             {
                 await StopProcessAsync();
                 throw new TimeoutException("در ۴۵ ثانیه اتصال برقرار نشد. سرور دیگری را امتحان کنید.");
@@ -145,7 +166,12 @@ public sealed class OpenVpnService : IAsyncDisposable
             else CleanupSession();
             throw;
         }
-        finally { _gate.Release(); }
+        finally
+        {
+            if (ReferenceEquals(_connectionCancellation, connectCancellation))
+                _connectionCancellation = null;
+            _gate.Release();
+        }
     }
 
     private void OnOutput(object sender, DataReceivedEventArgs e)
@@ -302,28 +328,140 @@ public sealed class OpenVpnService : IAsyncDisposable
 
     public async Task DisconnectAsync()
     {
+        // Cancel an in-progress connection attempt before waiting for its operation lock.
+        try { _connectionCancellation?.Cancel(); }
+        catch (ObjectDisposedException) { }
+
         await _gate.WaitAsync();
-        try { await StopProcessAsync(); }
-        finally { _gate.Release(); }
+        try
+        {
+            await StopProcessAsync();
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    private static int GetFreeLoopbackPort()
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        return ((IPEndPoint)listener.LocalEndpoint).Port;
+    }
+
+    private static async Task<string?> ReadManagementUntilAsync(
+        NetworkStream stream, string expected, CancellationToken cancellationToken)
+    {
+        var buffer = new byte[512];
+        var result = new StringBuilder();
+        while (result.Length < 4096)
+        {
+            var read = await stream.ReadAsync(buffer.AsMemory(), cancellationToken);
+            if (read <= 0) return null;
+            result.Append(Encoding.UTF8.GetString(buffer, 0, read));
+            if (result.ToString().Contains(expected, StringComparison.OrdinalIgnoreCase))
+                return result.ToString();
+        }
+        return null;
+    }
+
+    private static async Task<bool> TrySendManagementSignalAsync(
+        int port, string password, CancellationToken cancellationToken)
+    {
+        try
+        {
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timeout.CancelAfter(TimeSpan.FromSeconds(3));
+            using var client = new TcpClient();
+            await client.ConnectAsync(IPAddress.Loopback, port, timeout.Token);
+            await using var stream = client.GetStream();
+
+            var greeting = await ReadManagementUntilAsync(stream, "ENTER PASSWORD:", timeout.Token);
+            if (greeting is null)
+                return false;
+
+            await stream.WriteAsync(Encoding.ASCII.GetBytes(password + "\n"), timeout.Token);
+            await stream.FlushAsync(timeout.Token);
+
+            var response = await ReadManagementUntilAsync(stream, "SUCCESS", timeout.Token);
+            if (response is null || response.Contains("AUTH_FAILED", StringComparison.OrdinalIgnoreCase))
+                return false;
+
+            await stream.WriteAsync(Encoding.ASCII.GetBytes("signal SIGTERM\n"), timeout.Token);
+            await stream.FlushAsync(timeout.Token);
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     private async Task StopProcessAsync()
     {
         var process = _process;
-        _process = null;
         if (process is not null)
         {
             try
             {
-                if (!process.HasExited)
+                if (_processStarted && !process.HasExited)
                 {
-                    process.Kill(entireProcessTree: true);
-                    await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(8));
+                    var gracefulStopSent = false;
+                    if (_managementPort.HasValue && !string.IsNullOrEmpty(_managementPassword))
+                    {
+                        // The management socket may need a short moment to start listening.
+                        for (var retry = 0; retry < 4 && !gracefulStopSent; retry++)
+                        {
+                            gracefulStopSent = await TrySendManagementSignalAsync(
+                                _managementPort.Value, _managementPassword, CancellationToken.None);
+                            if (!gracefulStopSent)
+                                await Task.Delay(TimeSpan.FromMilliseconds(180));
+                        }
+                    }
+
+                    if (gracefulStopSent)
+                    {
+                        try
+                        {
+                            await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(8));
+                        }
+                        catch (TimeoutException)
+                        {
+                            if (!process.HasExited)
+                                process.Kill(entireProcessTree: true);
+                            await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(5));
+                        }
+                    }
+                    else
+                    {
+                        process.Kill(entireProcessTree: true);
+                        await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(8));
+                    }
                 }
             }
-            catch { }
-            finally { process.Dispose(); }
+            catch
+            {
+                try
+                {
+                    if (_processStarted && !process.HasExited)
+                    {
+                        process.Kill(entireProcessTree: true);
+                        await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(5));
+                    }
+                }
+                catch { }
+            }
+            finally
+            {
+                process.Dispose();
+            }
         }
+
+        _process = null;
+        _processStarted = false;
+        _managementPort = null;
+        _managementPassword = null;
         _connected?.TrySetCanceled();
         _connected = null;
         ConnectionStateChanged?.Invoke(false);
@@ -344,7 +482,9 @@ public sealed class OpenVpnService : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
+        if (_disposed) return;
         await DisconnectAsync();
+        _disposed = true;
         _gate.Dispose();
     }
 }
