@@ -1,0 +1,21 @@
+[workspace]
+resolver = "2"
+members = ["crates/raahat-core", "crates/raahatctl"]
+
+[workspace.package]
+version = "1.0.0-alpha.1"
+edition = "2024"
+license = "MIT"
+rust-version = "1.85"
+
+[workspace.dependencies]
+anyhow = "1.0"
+base64 = "0.22"
+boringtun = "0.7.1"
+clap = { version = "4.5", features = ["derive"] }
+ipnet = { version = "2.11", features = ["serde"] }
+rand_core = { version = "0.6.4", features = ["getrandom"] }
+serde = { version = "1.0", features = ["derive"] }
+thiserror = "2.0"
+toml = "0.8"
+zeroize = { version = "1.8", features = ["derive"] }

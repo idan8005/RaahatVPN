@@ -1,59 +1,76 @@
-# Raahat VPN 0.0.3
+# Raahat VPN — Rust Core
 
-Raahat VPN is a free Windows WPF client that discovers public VPN Gate relays, probes endpoints, and connects through OpenVPN Community. WireGuard is not used.
+**Version:** 1.0.0-alpha.1  
+**Branch:** `v2-rust-core`  
+**Status:** early development; not a production VPN client yet.
 
-## Features
+Raahat VPN is an open-source, self-hosted VPN project. It separates the fast native WireGuard path from optional DPI-resistance transports. No mode is claimed to be undetectable.
 
-- Live VPN Gate public relay discovery.
-- Country, hostname, IP, protocol, port, source ping, measured TCP/ICMP latency, advertised speed, session count, uptime, and source score.
-- Manual selection and automatic mode that tries up to three ranked candidates and only reports success after the OpenVPN connection handshake completes.
-- Persian and English UI.
-- GitHub Releases update check, installer download, and SHA-256 verification.
-- GitHub Actions CI and tagged-release installer pipeline.
-- Self-contained win-x64 publishing; users do not need to install the .NET runtime separately.
+## Architecture decisions
 
-## Requirements
+- **Fast mode:** standard WireGuard. BoringTun 0.7.1 provides userspace packet processing in the Rust client core; the first server path uses Linux kernel WireGuard.
+- **Stealth mode:** a separate transport engine is planned for VLESS + REALITY, or Shadowsocks 2022. These are alternative transports, not fake wrappers around WireGuard.
+- **Post-quantum hybrid:** X25519 + ML-KEM-768 may be enabled only when the exact selected transport client and server versions negotiate the standardized hybrid group. WireGuard's PSK is not a KEM; Shadowsocks 2022 uses a provisioned PSK and does not negotiate ML-KEM.
+- **Shared implementation:** Rust handles identity, configuration validation, routing policy, transport policy and privacy defaults. UI is planned in Flutter; privileged networking remains native per platform.
 
-- Windows 10/11 x64.
-- OpenVPN Community installed. The app looks for `openvpn.exe` in the standard Program Files locations.
-- The application requests administrator privileges because it creates a system VPN tunnel and changes Windows network routes.
-- The Settings page can invoke winget to install the OpenVPN package. winget package catalog updates may lag behind the official upstream release; see https://community.openvpn.net/Downloads for the current official download.
+## First implementation slice
 
-The project targets .NET 11, the newest .NET release as of December 2026. It is an STS release; .NET 10 remains the LTS alternative. OpenVPN 2.7.10 was listed as the latest stable release on 18 December 2026.
+- Rust workspace and shared core.
+- X25519 key generation/loading, redacted debug output and zeroizing secret handling.
+- BoringTun WireGuard packet-processing wrapper. Platform TUN/UDP adapters are not yet connected.
+- Server configuration validation, route-policy validation and privacy-policy defaults.
+- CLI key generator and server configuration validator.
+- Ubuntu/Debian WireGuard-only bootstrap script using nftables, Unbound DNS-over-TLS forwarding and BBR when the kernel supports it.
+- Unit tests for identity, configuration, routing, transport-policy and privacy defaults.
 
-## First GitHub setup
+## Build and test the Rust workspace
 
-1. Extract the source ZIP on Windows.
-2. Double-click `Setup-GitHub.cmd`.
-3. If needed, the script installs Git and GitHub CLI with winget.
-4. Complete the GitHub CLI browser login.
-5. The script creates a public `RaahatVPN` repository under the authenticated account if it does not exist, pushes the source, and pushes tag `v0.0.3`.
-6. GitHub Actions builds `RaahatVPN-Setup.exe` and its `.sha256` checksum and publishes a Release.
+Install stable Rust with rustup, then run:
 
-The script never force-pushes. It stops if the remote contains unrelated history rather than overwriting it.
+~~~bash
+cargo fmt --all -- --check
+cargo test --workspace
+cargo clippy --workspace --all-targets -- -D warnings
+cargo run -p raahatctl -- keygen --output-dir ./local-keys
+cargo run -p raahatctl -- validate-server --config config/server.example.toml
+~~~
 
-## Build locally
+The example config contains a placeholder public key and is intentionally rejected until replaced with a real base64-encoded, non-zero 32-byte public key.
 
-Install the .NET 11 SDK and Inno Setup 6, then run:
+## Install the first WireGuard server
 
-```powershell
-.\scripts\Build-Local.ps1 -BuildInstaller
-```
+Run only on a clean Ubuntu or Debian VPS that you administer. The script changes networking/firewall configuration and requires root:
 
-## Publish a future version
+~~~bash
+curl -fsSL https://raw.githubusercontent.com/idan8005/RaahatVPN/v2-rust-core/deploy/install-server.sh -o install-raahat.sh
+sudo bash install-raahat.sh
+~~~
 
-```powershell
-.\scripts\Publish-Release.ps1 -Version 0.0.4
-```
+The script asks for a public hostname/IP and UDP port. It creates `/root/raahat-client.conf` and displays a QR containing the client private key. Treat that QR and config as secrets. Open the chosen UDP port in the VPS security group and review existing firewall rules before using a host with other services.
 
-This updates project version metadata, commits, tags, and pushes. GitHub Actions builds and publishes the installer.
+**This initial server script creates one WireGuard peer only.** It does not install VLESS/REALITY or Shadowsocks, nor does it install a client-side Kill Switch or any of the cross-platform clients.
 
-## Notes and limitations
+## Security limitations
 
-VPN Gate relays are operated by volunteers. Their speed, availability, ownership, and logging policies are not guaranteed. The displayed speed is source-reported, not an in-tunnel throughput test. TCP/ICMP reachability does not guarantee a successful VPN handshake. This version does not implement a full kill switch or guaranteed IPv6 leak protection. Do not use public relays for sensitive or confidential activity.
+- The VPS provider can observe the connecting source IP, timing, traffic volume and server network activity. Application no-log cannot control provider-side metadata.
+- DPI resistance is not guaranteed. Traffic analysis, active probing and IP blocking remain possible.
+- DNS-over-TLS protects the Unbound-to-upstream hop; the resolver still sees query names.
+- Domain-based rules are best-effort and can be bypassed by hard-coded DoH, ECH or direct IPs.
+- Zeroization cannot erase copies made by the OS, kernel, swap, crash dumps or hardware.
+- The current alpha has no production TUN adapter, native Kill Switch, GUI, DNS client interception, stealth transport sidecar or mobile extension.
+- The iOS per-app VPN model differs from Android's consumer app allow/deny list.
 
-The application sanitizes public profiles, uses VPN Gate's generic `vpn` credentials without saving them in settings, and removes temporary session files after disconnect/failure. The updater requires the installer and SHA-256 assets to be hosted under the configured GitHub repository's Release path. The checksum is downloaded from the same Release; it detects corruption but is not a substitute for an independently trusted publisher signature.
+Do not use this alpha as a leak-proof production VPN.
 
-## Delivery verification
+## Performance
 
-This source package includes the WPF application, project files, logo, relay discovery and probing, OpenVPN process integration, updater, Inno Setup definition, GitHub setup scripts, and CI/release workflows. The current build environment did not include Windows or the .NET SDK, so a Windows executable/installer could not be compiled here. Run the first GitHub setup to trigger the Windows runner and verify the generated installer on a real Windows machine before considering the release production-ready.
+No speed, latency or CPU figures are claimed yet. The same VPS, client, route, MTU and time window must be used for direct, WireGuard and OpenVPN tests. See [docs/PERFORMANCE.md](docs/PERFORMANCE.md).
+
+## Documents
+
+- [Architecture](docs/ARCHITECTURE.md)
+- [Threat Model](docs/THREAT-MODEL.md)
+- [Transport and key-exchange matrix](docs/PROTOCOLS.md)
+- [Performance test plan](docs/PERFORMANCE.md)
+- [Client platform status](clients/README.md)
+- [Implementation status](docs/STATUS.md)
