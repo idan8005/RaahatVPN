@@ -20,8 +20,12 @@ public static class DiagnosticsService
         var destination = Path.Combine(folder, $"RaahatVPN-Diagnostics-{timestamp}.zip");
         using (var archive = ZipFile.Open(destination, ZipArchiveMode.Create))
         {
-            if (File.Exists(StartupLog.LogPath))
-                archive.CreateEntryFromFile(StartupLog.LogPath, "startup.log", CompressionLevel.Optimal);
+            if (File.Exists(RaahatVPN.StartupLog.LogPath))
+                archive.CreateEntryFromFile(RaahatVPN.StartupLog.LogPath, "startup.log", CompressionLevel.Optimal);
+
+            var previousLogPath = Path.ChangeExtension(RaahatVPN.StartupLog.LogPath, ".previous.log");
+            if (File.Exists(previousLogPath))
+                archive.CreateEntryFromFile(previousLogPath, "startup.previous.log", CompressionLevel.Optimal);
 
             var info = archive.CreateEntry("system-info.txt", CompressionLevel.Optimal);
             using var stream = info.Open();
