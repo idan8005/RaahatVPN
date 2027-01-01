@@ -231,7 +231,7 @@ public partial class MainWindow : Window
         if (ServerGrid.SelectedItem is not VpnServer server) return;
         try
         {
-            Clipboard.SetText($"{server.IpAddress}:{server.Port}");
+            System.Windows.Clipboard.SetText($"{server.IpAddress}:{server.Port}");
             FooterStatusText.Text = _isEnglish ? "Server address copied." : "نشانی سرور کپی شد.";
         }
         catch (Exception ex)
