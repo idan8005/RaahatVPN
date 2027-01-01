@@ -78,16 +78,22 @@ public partial class MainWindow : Window
             return;
 
         SetBusy(true, "در حال دریافت تازه‌ترین فهرست سرورها از منابع آنلاین…");
-        _servers.Clear();
-        _serverView?.Refresh();
-        ServerGrid.Items.Refresh();
+        var previousProfiles = _servers.ToArray();
+        var receivedNewDirectory = false;
+        if (previousProfiles.Length > 0)
+            ListStatusText.Text = _isEnglish
+                ? $"Refreshing sources; keeping {previousProfiles.Length:N0} previous profiles visible until new results arrive…"
+                : $"در حال تازه‌سازی منابع؛ {previousProfiles.Length:N0} پروفایل قبلی تا دریافت نتیجه جدید حفظ می‌شوند…";
 
         try
         {
             var directory = await _subscriptions.GetServersAsync();
+            // Replace the previous snapshot only after a complete directory response.
             // Keep every deduplicated profile from every feed in this one table.
             // Only the first 48 are tested automatically to keep refresh responsive.
             var allProfiles = directory.Servers.ToArray();
+            _servers.Clear();
+            receivedNewDirectory = true;
             foreach (var profile in allProfiles)
             {
                 profile.IsReachable = false;
@@ -141,17 +147,28 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
-            // Keep any profiles already received visible even if the runtime download
-            // or validation step fails. Their row status makes clear they are unverified.
-            foreach (var profile in _servers.Where(profile => !profile.IsReachable &&
-                         profile.ProbeStatus == "در انتظار آزمون"))
-                profile.ProbeStatus = "آزمون انجام نشد؛ موتور یا اتصال را بررسی کنید";
+            // Do not discard the last good snapshot when a later subscription fetch fails.
+            // If a new directory was received, keep its rows visible with an explicit status.
+            if (receivedNewDirectory)
+            {
+                foreach (var profile in _servers.Where(profile => !profile.IsReachable &&
+                             profile.ProbeStatus == "در انتظار آزمون"))
+                    profile.ProbeStatus = "آزمون انجام نشد؛ موتور یا اتصال را بررسی کنید";
+            }
             _serverView?.Refresh();
             ServerGrid.Items.Refresh();
-            ListStatusText.Text = _servers.Count > 0
-                ? $"{_servers.Count:N0} پروفایل دریافت شد؛ آزمایش خودکار تکمیل نشد."
-                : "دریافت سابسکریپشن‌ها ناموفق بود.";
-            FooterStatusText.Text = "پروفایل‌های دریافت‌شده در جدول باقی مانده‌اند؛ تا تأیید آزمون، اتصال خودکار از آن‌ها استفاده نمی‌کند.";
+            ListStatusText.Text = receivedNewDirectory
+                ? (_servers.Count > 0
+                    ? $"{_servers.Count:N0} پروفایل دریافت شد؛ آزمایش خودکار تکمیل نشد."
+                    : "دریافت پروفایل جدید خالی بود؛ فهرست تازه‌سازی شد.")
+                : (previousProfiles.Length > 0
+                    ? (_isEnglish
+                        ? $"Refresh failed; the previous {previousProfiles.Length:N0} profiles were kept."
+                        : $"تازه‌سازی ناموفق بود؛ {previousProfiles.Length:N0} پروفایل قبلی حفظ شد.")
+                    : (_isEnglish ? "Could not retrieve subscriptions." : "دریافت سابسکریپشن‌ها ناموفق بود."));
+            FooterStatusText.Text = receivedNewDirectory
+                ? "پروفایل‌های دریافت‌شده در جدول باقی مانده‌اند؛ تا تأیید آزمون، اتصال خودکار از آن‌ها استفاده نمی‌کند."
+                : (_isEnglish ? "The last available server list is still shown." : "فهرست قبلی سرورها همچنان نمایش داده می‌شود.");
             MessageBox.Show(this, ex.Message, "خطا در دریافت یا آزمایش سرورها",
                 MessageBoxButton.OK, MessageBoxImage.Warning);
         }
