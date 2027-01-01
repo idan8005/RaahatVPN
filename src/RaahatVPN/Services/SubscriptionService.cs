@@ -50,18 +50,32 @@ public sealed class SubscriptionService
             throw new HttpRequestException("هیچ سابسکریپشن معتبری دریافت نشد." + Environment.NewLine + details);
         }
 
-        // Interleave source feeds so the first tested batch is not dominated by
-        // a single repository. CDN mirrors naturally collapse into the same rows.
+        var ordered = MergeIntoSingleList(valid.Select(result => result.Servers));
+
+        return new ServerDirectoryResult(
+            ordered,
+            valid.Select(result => result.Name).ToArray(),
+            results.Where(result => result.Servers.Count == 0)
+                .Select(result => $"{result.Name}: {result.Error ?? "پاسخ معتبری نداشت."}")
+                .ToArray());
+    }
+
+    public static IReadOnlyList<VpnServer> MergeIntoSingleList(
+        IEnumerable<IReadOnlyList<VpnServer>> feeds, int maximumProfiles = 5000)
+    {
+        ArgumentNullException.ThrowIfNull(feeds);
+        var lists = feeds.Select(feed => feed ?? Array.Empty<VpnServer>()).ToArray();
         var unique = new Dictionary<string, VpnServer>(StringComparer.OrdinalIgnoreCase);
         var orderedKeys = new List<string>();
-        var longestFeed = valid.Max(result => result.Servers.Count);
+        var longestFeed = lists.Length == 0 ? 0 : lists.Max(feed => feed.Count);
 
+        // Interleave each source so the initial test batch is not dominated by one feed.
         for (var index = 0; index < longestFeed; index++)
         {
-            foreach (var result in valid)
+            foreach (var feed in lists)
             {
-                if (index >= result.Servers.Count) continue;
-                var server = result.Servers[index];
+                if (index >= feed.Count) continue;
+                var server = feed[index];
                 var key = BuildIdentityKey(server);
 
                 if (unique.TryGetValue(key, out var existing))
@@ -90,14 +104,9 @@ public sealed class SubscriptionService
             }
         }
 
-        var ordered = orderedKeys.Take(500).Select(key => unique[key]).ToArray();
-
-        return new ServerDirectoryResult(
-            ordered,
-            valid.Select(result => result.Name).ToArray(),
-            results.Where(result => result.Servers.Count == 0)
-                .Select(result => $"{result.Name}: {result.Error ?? "پاسخ معتبری نداشت."}")
-                .ToArray());
+        return orderedKeys.Take(Math.Clamp(maximumProfiles, 1, 5000))
+            .Select(key => unique[key])
+            .ToArray();
     }
 
     private static async Task<SourceResult> FetchSourceAsync(
@@ -164,7 +173,7 @@ public sealed class SubscriptionService
 
                 var key = BuildIdentityKey(server);
                 if (seen.Add(key)) result.Add(server);
-                if (result.Count >= 500) break;
+                if (result.Count >= 2000) break;
             }
             catch
             {
