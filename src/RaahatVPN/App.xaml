@@ -61,6 +61,27 @@
                 </Trigger>
             </Style.Triggers>
         </Style>
+        <Style TargetType="{x:Type ComboBox}">
+            <Setter Property="Height" Value="42" />
+            <Setter Property="Padding" Value="10,6" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="Foreground" Value="#17324A" />
+            <Setter Property="Background" Value="White" />
+            <Setter Property="BorderBrush" Value="#D6E0EA" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+        </Style>
+        <Style TargetType="{x:Type Menu}">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Foreground" Value="#334E68" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+        </Style>
+        <Style TargetType="{x:Type MenuItem}">
+            <Setter Property="Padding" Value="10,7" />
+            <Setter Property="Foreground" Value="#18344D" />
+            <Setter Property="FontSize" Value="12" />
+        </Style>
         <Style TargetType="{x:Type CheckBox}">
             <Setter Property="Foreground" Value="#334E68" />
             <Setter Property="FontSize" Value="13" />
