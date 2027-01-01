@@ -5,14 +5,51 @@
         ShowInTaskbar="True" Height="900" Width="1380" MinHeight="760" MinWidth="1120"
         WindowStartupLocation="CenterScreen" Background="{StaticResource WindowBackground}"
         FlowDirection="RightToLeft" Loaded="Window_Loaded" Closing="Window_Closing"
+        PreviewKeyDown="Window_PreviewKeyDown"
         UseLayoutRounding="True" SnapsToDevicePixels="True">
     <Grid Margin="24">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
-        <Border Grid.Row="0" Background="{StaticResource HeaderGradient}" CornerRadius="18"
+
+        <Menu Grid.Row="0" Background="Transparent" Foreground="#334E68"
+              Padding="0,0,0,7">
+            <MenuItem x:Name="FileMenuItem" Header="_File">
+                <MenuItem x:Name="MenuExitItem" Header="E_xit"
+                          InputGestureText="Alt+F4" Click="MenuExit_Click" />
+            </MenuItem>
+            <MenuItem x:Name="ConnectionMenuItem" Header="_Connection">
+                <MenuItem x:Name="MenuConnectItem" Header="Connect selected"
+                          InputGestureText="Enter" Click="MenuConnect_Click" />
+                <MenuItem x:Name="MenuAutoConnectItem" Header="Connect automatically"
+                          InputGestureText="Ctrl+Enter" Click="MenuAutoConnect_Click" />
+                <MenuItem x:Name="MenuDisconnectItem" Header="Disconnect"
+                          InputGestureText="Esc" Click="MenuDisconnect_Click" />
+                <Separator />
+                <MenuItem x:Name="MenuRefreshItem" Header="Refresh server list"
+                          InputGestureText="F5" Click="MenuRefresh_Click" />
+            </MenuItem>
+            <MenuItem x:Name="ViewMenuItem" Header="_View">
+                <MenuItem x:Name="MenuServersItem" Header="Servers"
+                          InputGestureText="Ctrl+1" Click="MenuServers_Click" />
+                <MenuItem x:Name="MenuSettingsItem" Header="Settings"
+                          InputGestureText="Ctrl+2" Click="MenuSettings_Click" />
+                <Separator />
+                <MenuItem x:Name="MenuLanguageItem" Header="Switch to English"
+                          Click="MenuLanguage_Click" />
+            </MenuItem>
+            <MenuItem x:Name="HelpMenuItem" Header="_Help">
+                <MenuItem x:Name="MenuAboutItem" Header="About Raahat VPN"
+                          Click="MenuAbout_Click" />
+                <MenuItem x:Name="MenuGitHubItem" Header="Official GitHub repository"
+                          Click="MenuGitHub_Click" />
+            </MenuItem>
+        </Menu>
+
+        <Border Grid.Row="1" Background="{StaticResource HeaderGradient}" CornerRadius="18"
                 Padding="20" Margin="0,0,0,18">
             <Grid>
                 <Grid.ColumnDefinitions>
@@ -45,7 +82,7 @@
             </Grid>
         </Border>
 
-        <TabControl Grid.Row="1" x:Name="MainTabs" Background="Transparent"
+        <TabControl Grid.Row="2" x:Name="MainTabs" Background="Transparent"
                     BorderThickness="0" Padding="0">
             <TabItem x:Name="ServersTab" Header="سرورها">
                 <Grid Margin="0,14,0,0">
@@ -93,8 +130,25 @@
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-                            <TextBox x:Name="SearchBox" Width="250" Height="42" Margin="0,0,8,0"
-                                     TextChanged="SearchBox_TextChanged" ToolTip="جست‌وجوی کشور یا IP" />
+                            <TextBox x:Name="SearchBox" Width="185" Height="42" Margin="0,0,5,0"
+                                     TextChanged="SearchBox_TextChanged" ToolTip="جست‌وجوی نام، کشور یا میزبان" />
+                            <ComboBox x:Name="ProtocolFilterComboBox" Width="118" Margin="4,0"
+                                      SelectedIndex="0" SelectionChanged="ServerFilter_SelectionChanged"
+                                      ToolTip="Filter by protocol">
+                                <ComboBoxItem x:Name="ProtocolAllItem" Content="All protocols" Tag="all" />
+                                <ComboBoxItem x:Name="ProtocolVlessItem" Content="VLESS" Tag="vless" />
+                                <ComboBoxItem x:Name="ProtocolVmessItem" Content="VMess" Tag="vmess" />
+                                <ComboBoxItem x:Name="ProtocolTrojanItem" Content="Trojan" Tag="trojan" />
+                                <ComboBoxItem x:Name="ProtocolShadowsocksItem" Content="Shadowsocks" Tag="shadowsocks" />
+                            </ComboBox>
+                            <ComboBox x:Name="ValidationFilterComboBox" Width="132" Margin="4,0"
+                                      SelectedIndex="0" SelectionChanged="ServerFilter_SelectionChanged"
+                                      ToolTip="Filter by test status">
+                                <ComboBoxItem x:Name="ValidationAllItem" Content="All servers" Tag="all" />
+                                <ComboBoxItem x:Name="ValidationVerifiedItem" Content="Verified" Tag="verified" />
+                                <ComboBoxItem x:Name="ValidationPendingItem" Content="Waiting" Tag="pending" />
+                                <ComboBoxItem x:Name="ValidationFailedItem" Content="Failed" Tag="failed" />
+                            </ComboBox>
                             <Button x:Name="RefreshButton" Content="تازه‌سازی سرورها"
                                     Background="#E7EEF6" Click="RefreshButton_Click" />
                             <Button x:Name="AutoConnectButton" Content="اتصال خودکار"
@@ -114,9 +168,16 @@
                         <DataGrid x:Name="ServerGrid" AutoGenerateColumns="False"
                                   IsReadOnly="True" CanUserSortColumns="True"
                                   CanUserAddRows="False" CanUserDeleteRows="False"
+                                  CanUserResizeColumns="True" CanUserReorderColumns="False"
+                                  EnableRowVirtualization="True" EnableColumnVirtualization="True"
+                                  VirtualizingPanel.IsVirtualizing="True"
+                                  VirtualizingPanel.VirtualizationMode="Recycling"
+                                  ScrollViewer.CanContentScroll="True"
                                   SelectionMode="Single" HeadersVisibility="Column"
                                   GridLinesVisibility="Horizontal" BorderThickness="0"
-                                  Background="White" RowHeaderWidth="0" SelectionUnit="FullRow">
+                                  Background="White" RowHeaderWidth="0" SelectionUnit="FullRow"
+                                  MouseDoubleClick="ServerGrid_MouseDoubleClick"
+                                  PreviewMouseRightButtonDown="ServerGrid_PreviewMouseRightButtonDown">
                             <DataGrid.Columns>
                                 <DataGridTextColumn Header="نام پروفایل" Binding="{Binding DisplayName}" Width="1.55*" />
                                 <DataGridTextColumn Header="میزبان / IP" Binding="{Binding IpAddress}" Width="1.25*" />
@@ -126,6 +187,14 @@
                                 <DataGridTextColumn Header="منبع اشتراک" Binding="{Binding SourcesText}" Width="1.25*" />
                                 <DataGridTextColumn Header="آزمون اتصال" Binding="{Binding ProbeStatus}" Width="1.5*" />
                             </DataGrid.Columns>
+                            <DataGrid.ContextMenu>
+                                <ContextMenu>
+                                    <MenuItem x:Name="ServerContextConnectItem" Header="Connect to this server"
+                                              Click="ServerContextConnect_Click" />
+                                    <MenuItem x:Name="ServerContextCopyHostItem" Header="Copy host and port"
+                                              Click="ServerContextCopyHost_Click" />
+                                </ContextMenu>
+                            </DataGrid.ContextMenu>
                         </DataGrid>
                     </Border>
 
@@ -153,6 +222,17 @@
                         <TextBlock x:Name="SettingsIntroText"
                                    Text="مدیریت به‌روزرسانی، موتور اتصال و گزینه‌های برنامه."
                                    FontSize="12" Foreground="#71869A" Margin="0,5,0,17" />
+
+                        <Border Background="White" CornerRadius="15" Padding="20"
+                                BorderBrush="#DFE8F0" BorderThickness="1" Margin="0,0,0,13">
+                            <StackPanel>
+                                <TextBlock x:Name="GeneralSectionTitleText" Text="تنظیمات عمومی"
+                                           FontWeight="Bold" FontSize="16" Foreground="#102A43" />
+                                <CheckBox x:Name="CloseToTrayCheckBox"
+                                          Content="با بستن پنجره، برنامه در قسمت آیکون‌های کنار ساعت فعال بماند"
+                                          IsChecked="True" Margin="0,12,0,2" />
+                            </StackPanel>
+                        </Border>
 
                         <Border Background="White" CornerRadius="15" Padding="20"
                                 BorderBrush="#DFE8F0" BorderThickness="1" Margin="0,0,0,13">
@@ -219,7 +299,7 @@
             </TabItem>
         </TabControl>
 
-        <Border Grid.Row="2" Background="#102A43" CornerRadius="12"
+        <Border Grid.Row="3" Background="#102A43" CornerRadius="12"
                 Padding="12,11" Margin="0,16,0,0">
             <Grid>
                 <Grid.ColumnDefinitions>
