@@ -1,0 +1,81 @@
+using System.Text;
+using System.Text.Json.Nodes;
+using RaahatVPN.Services;
+
+static void Assert(bool condition, string message)
+{
+    if (!condition) throw new InvalidOperationException("FAIL: " + message);
+    Console.WriteLine("PASS: " + message);
+}
+
+var vless = "vless://11111111-1111-4111-8111-111111111111@example.net:443?encryption=none&security=reality&pbk=SbVKOEMjK0sIlbwg4akyBg5mL5KZwwB-ed4eEE7YnRc&sid=1234&sni=www.example.com&fp=chrome&flow=xtls-rprx-vision&type=tcp#VLESS-Reality";
+
+var vmessPayload = Convert.ToBase64String(Encoding.UTF8.GetBytes(
+    """{"v":"2","ps":"VMess-WebSocket","add":"vmess.example.net","port":"443","id":"22222222-2222-4222-8222-222222222222","aid":"0","scy":"auto","net":"ws","type":"none","host":"cdn.example.net","path":"/ws","tls":"tls","sni":"cdn.example.net"}"""));
+var vmess = "vmess://" + vmessPayload;
+
+var trojan = "trojan://secret-password@example.org:443?security=tls&sni=example.org&type=ws&host=cdn.example.org&path=%2Fapi#Trojan-WS";
+var ssUser = Convert.ToBase64String(Encoding.UTF8.GetBytes("aes-256-gcm:password"))
+    .TrimEnd('=').Replace('+', '-').Replace('/', '_');
+var shadowsocks = $"ss://{ssUser}@ss.example.org:8388#Shadowsocks";
+
+var combined = string.Join("\n", vless, vmess, trojan, shadowsocks);
+var parsed = SubscriptionService.ParseSubscription(combined, "test-suite");
+
+Assert(parsed.Count == 4, "Parses VLESS, VMess, Trojan and Shadowsocks");
+Assert(parsed.Any(item => item.Protocol == "vless"), "VLESS profile is identified");
+Assert(parsed.Any(item => item.Protocol == "vmess"), "VMess profile is identified");
+Assert(parsed.Any(item => item.Protocol == "trojan"), "Trojan profile is identified");
+Assert(parsed.Any(item => item.Protocol == "shadowsocks"), "Shadowsocks profile is identified");
+
+var vlessProfile = parsed.Single(item => item.Protocol == "vless");
+Assert((string?)vlessProfile.Outbound["tls"]?["reality"]?["public_key"] == "SbVKOEMjK0sIlbwg4akyBg5mL5KZwwB-ed4eEE7YnRc",
+    "VLESS Reality public key is retained");
+Assert((string?)vlessProfile.Outbound["flow"] == "xtls-rprx-vision", "VLESS Vision flow is retained");
+
+var vmessProfile = parsed.Single(item => item.Protocol == "vmess");
+Assert((string?)vmessProfile.Outbound["transport"]?["type"] == "ws", "VMess WebSocket transport is retained");
+Assert((string?)vmessProfile.Outbound["tls"]?["server_name"] == "cdn.example.net", "VMess SNI is retained");
+
+var trojanProfile = parsed.Single(item => item.Protocol == "trojan");
+Assert((string?)trojanProfile.Outbound["transport"]?["path"] == "/api", "Trojan WebSocket path is retained");
+
+var tunConfig = JsonNode.Parse(SingBoxConfigBuilder.Build(vlessProfile, tun: true));
+Assert((string?)tunConfig?["inbounds"]?[0]?["type"] == "tun", "TUN mode builds a sing-box TUN inbound");
+Assert((bool?)tunConfig?["inbounds"]?[0]?["auto_route"] == true, "TUN mode enables automatic routes");
+Assert((string?)tunConfig?["route"]?["final"] == "proxy", "All default traffic routes through the proxy");
+
+var probeConfig = JsonNode.Parse(SingBoxConfigBuilder.Build(vlessProfile, tun: false, mixedPort: 20808));
+Assert((string?)probeConfig?["inbounds"]?[0]?["type"] == "mixed", "Probe mode exposes a loopback mixed proxy");
+Assert((string?)probeConfig?["inbounds"]?[0]?["listen"] == "127.0.0.1", "Probe listener is loopback-only");
+
+var base64Subscription = Convert.ToBase64String(Encoding.UTF8.GetBytes(combined));
+Assert(SubscriptionService.ParseSubscription(base64Subscription).Count == 4,
+    "Decodes base64-wrapped subscription content");
+
+var duplicates = SubscriptionService.ParseSubscription(vless + "\n" + vless);
+Assert(duplicates.Count == 1, "Deduplicates repeated share links");
+
+var malformed = SubscriptionService.ParseSubscription(
+    "not-a-profile\nvless://invalid@host:0?security=reality\nvless://bad");
+Assert(malformed.Count == 0, "Rejects malformed and incomplete profiles");
+
+var unsupportedTransport = SubscriptionService.ParseSubscription(
+    "vless://11111111-1111-4111-8111-111111111111@example.net:443?security=tls&type=kcp#unsupported");
+Assert(unsupportedTransport.Count == 0, "Does not silently downgrade unsupported transports");
+
+// Run the actual sing-box binary's config validator for every supported profile
+// in both proxy-probe mode and full-device TUN mode.
+await using (var engine = new RaahatVPN.Services.SingBoxService())
+{
+    foreach (var profile in parsed)
+    {
+        await engine.ValidateProfileConfigurationAsync(profile, tunMode: false);
+        Assert(true, $"{profile.Protocol} proxy-probe config passes official sing-box check");
+
+        await engine.ValidateProfileConfigurationAsync(profile, tunMode: true);
+        Assert(true, $"{profile.Protocol} full-tunnel config passes official sing-box check");
+    }
+}
+
+Console.WriteLine("All Raahat VPN subscription tests passed.");

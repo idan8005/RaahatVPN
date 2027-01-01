@@ -1,59 +1,65 @@
-# Raahat VPN 0.0.3
+# Raahat VPN 0.2.0
 
-Raahat VPN is a free Windows WPF client that discovers public VPN Gate relays, probes endpoints, and connects through OpenVPN Community. WireGuard is not used.
+Raahat VPN is a Windows desktop client for public V2Ray-compatible profiles. It uses the official sing-box core for protocol handling and the signed Wintun TUN driver for full-device routing. It does **not** use the WireGuard VPN protocol.
 
-## Features
+## Supported profiles
 
-- Live VPN Gate public relay discovery.
-- Country, hostname, IP, protocol, port, source ping, measured TCP/ICMP latency, advertised speed, session count, uptime, and source score.
-- Manual selection and automatic mode that tries up to three ranked candidates and only reports success after the OpenVPN connection handshake completes.
-- Persian and English UI.
-- GitHub Releases update check, installer download, and SHA-256 verification.
-- GitHub Actions CI and tagged-release installer pipeline.
-- Self-contained win-x64 publishing; users do not need to install the .NET runtime separately.
+- VLESS, including TLS and REALITY (Vision flow when supplied)
+- VMess
+- Trojan
+- Shadowsocks
 
-## Requirements
+Supported transports in this release: raw TCP, WebSocket, gRPC, HTTP and HTTPUpgrade. Unsupported transports are skipped rather than silently downgraded.
 
-- Windows 10/11 x64.
-- OpenVPN Community installed. The app looks for `openvpn.exe` in the standard Program Files locations.
-- The application requests administrator privileges because it creates a system VPN tunnel and changes Windows network routes.
-- The Settings page can invoke winget to install the OpenVPN package. winget package catalog updates may lag behind the official upstream release; see https://community.openvpn.net/Downloads for the current official download.
+## One unified server list
 
-The project targets .NET 11, the newest .NET release as of December 2026. It is an STS release; .NET 10 remains the LTS alternative. OpenVPN 2.7.10 was listed as the latest stable release on 18 December 2026.
+The app fetches public subscriptions from multiple sources and CDN mirrors, combines all parsed profiles into one collection, removes exact duplicate configurations, and displays them in one server table. Profiles found through more than one source appear once, with the source names recorded on that same row. There are no separate lists or tabs per subscription.
 
-## First GitHub setup
+Sources currently include:
 
-1. Extract the source ZIP on Windows.
-2. Double-click `Setup-GitHub.cmd`.
-3. If needed, the script installs Git and GitHub CLI with winget.
-4. Complete the GitHub CLI browser login.
-5. The script creates a public `RaahatVPN` repository under the authenticated account if it does not exist, pushes the source, and pushes tag `v0.0.3`.
-6. GitHub Actions builds `RaahatVPN-Setup.exe` and its `.sha256` checksum and publishes a Release.
+- `morpheusadam/v2ray-config` — `verified-iran.txt`
+- `miladtahanian/Config-Collector` — `mixed_iran.txt`
+- jsDelivr mirrors of both feeds
 
-The script never force-pushes. It stops if the remote contains unrelated history rather than overwriting it.
+These are third-party public feeds. They can change, disappear, be blocked, or contain stale profiles.
 
-## Build locally
+## Real profile testing
 
-Install the .NET 11 SDK and Inno Setup 6, then run:
+A profile is not treated as working merely because a port responds. For each candidate the app:
+
+1. Builds a temporary sing-box configuration.
+2. Runs sing-box's own configuration check.
+3. Starts a temporary loopback-only mixed proxy.
+4. Sends a real HTTPS request through that proxy.
+5. Displays only profiles that pass this test.
+
+Connection performs a separate full-tunnel check after sing-box starts. HTTPS reachability is tested through the system TUN route and the public IP is compared with the pre-connection IP when the baseline is available.
+
+## Runtime and security
+
+- The app downloads the official sing-box Windows x64 release and checks the SHA-256 digest published by GitHub.
+- It downloads the official Wintun 0.14.1 archive and checks its published SHA-256 before extracting the x64 DLL.
+- The app must run elevated to create a Windows TUN interface and install routes.
+- Upstream license files are retained beside the downloaded runtime when included in the archives.
+- Closing the window hides the app in the Windows notification area; Exit remains available from the tray menu.
+- The in-app updater downloads the GitHub Release installer and verifies its SHA-256 file before launching it.
+
+Wintun is used only as a Windows layer-3 TUN driver. Raahat VPN does not create a WireGuard tunnel.
+
+## Limitations
+
+Public profiles are operated by third parties. Their uptime, speed, ownership, logging and privacy practices are not guaranteed. A successful test from one network does not prove that a profile will work on every ISP or under every filtering policy. The app does not promise DPI bypass, anonymity or a stable free service. Do not use public profiles for banking, work secrets or confidential information.
+
+This release uses a full-device TUN. Per-application split tunneling and a separately configurable kill switch are not included in 0.2.0. Test on a non-critical Windows machine first and keep a way to restore network connectivity.
+
+## Build
+
+Requirements: Windows 10/11 x64 and .NET 11 SDK.
 
 ```powershell
 .\scripts\Build-Local.ps1 -BuildInstaller
 ```
 
-## Publish a future version
+Windows GitHub Actions builds the self-contained WPF app and installer. Parser/configuration regression tests run before packaging.
 
-```powershell
-.\scripts\Publish-Release.ps1 -Version 0.0.4
-```
-
-This updates project version metadata, commits, tags, and pushes. GitHub Actions builds and publishes the installer.
-
-## Notes and limitations
-
-VPN Gate relays are operated by volunteers. Their speed, availability, ownership, and logging policies are not guaranteed. The displayed speed is source-reported, not an in-tunnel throughput test. TCP/ICMP reachability does not guarantee a successful VPN handshake. This version does not implement a full kill switch or guaranteed IPv6 leak protection. Do not use public relays for sensitive or confidential activity.
-
-The application sanitizes public profiles, uses VPN Gate's generic `vpn` credentials without saving them in settings, and removes temporary session files after disconnect/failure. The updater requires the installer and SHA-256 assets to be hosted under the configured GitHub repository's Release path. The checksum is downloaded from the same Release; it detects corruption but is not a substitute for an independently trusted publisher signature.
-
-## Delivery verification
-
-This source package includes the WPF application, project files, logo, relay discovery and probing, OpenVPN process integration, updater, Inno Setup definition, GitHub setup scripts, and CI/release workflows. The current build environment did not include Windows or the .NET SDK, so a Windows executable/installer could not be compiled here. Run the first GitHub setup to trigger the Windows runner and verify the generated installer on a real Windows machine before considering the release production-ready.
+Repository: https://github.com/idan8005/RaahatVPN

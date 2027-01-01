@@ -19,9 +19,9 @@ namespace RaahatVPN;
 public partial class MainWindow : Window
 {
     private readonly ObservableCollection<VpnServer> _servers = new();
-    private readonly VpnGateService _vpnGate = new();
-    private readonly ProbeService _probe = new();
-    private readonly OpenVpnService _openVpn = new();
+    private readonly SubscriptionService _subscriptions = new();
+    private readonly SingBoxService _singBox = new();
+    
     private readonly UpdateService _updates = new();
     private AppSettings _settings = new();
     private ICollectionView? _serverView;
@@ -48,11 +48,11 @@ public partial class MainWindow : Window
         ServerGrid.ItemsSource = _servers;
         _serverView = CollectionViewSource.GetDefaultView(_servers);
         _serverView.Filter = FilterServer;
-        var appVersion = typeof(MainWindow).Assembly.GetName().Version?.ToString(3) ?? "0.1.4";
+        var appVersion = typeof(MainWindow).Assembly.GetName().Version?.ToString(3) ?? "0.2.0";
         HeaderVersionText.Text = appVersion;
         FooterVersionText.Text = $"راحت VPN {appVersion}";
-        _openVpn.LogReceived += OnVpnLog;
-        _openVpn.ConnectionStateChanged += connected =>
+        _singBox.LogReceived += OnVpnLog;
+        _singBox.ConnectionStateChanged += connected =>
         {
             if (!Dispatcher.HasShutdownStarted && !Dispatcher.HasShutdownFinished)
                 Dispatcher.BeginInvoke(new Action(() => SetConnectionState(connected)));
@@ -81,22 +81,19 @@ public partial class MainWindow : Window
 
         try
         {
-            var directory = await _vpnGate.GetServersAsync();
-            var candidates = directory.Servers
-                .OrderBy(server => server.RestrictedNetworkPriority)
-                .ThenByDescending(server => server.Score)
-                .ThenByDescending(server => server.SpeedBitsPerSecond)
-                .Take(12)
-                .ToArray();
+            var directory = await _subscriptions.GetServersAsync();
+            // SubscriptionService already interleaves the sources. Preserve that
+            // order so the first test batch includes profiles from every feed.
+            var candidates = directory.Servers.Take(48).ToArray();
 
             ListStatusText.Text =
-                $"{candidates.Length:N0} سرور یکتا دریافت شد؛ در حال بررسی سریع ۱۲ گزینهٔ برتر OpenVPN…";
-            FooterStatusText.Text = "فقط گزینه‌هایی نمایش داده می‌شوند که آزمون سریع OpenVPN را پاسخ دهند.";
+                $"{directory.Servers.Count:N0} پروفایل یکتا از {directory.SuccessfulSources.Count:N0} منبع دریافت شد؛ در حال آزمایش حداکثر ۴۸ پروفایل در یک فهرست مشترک…";
+            FooterStatusText.Text = "فقط پروفایل‌هایی نمایش داده می‌شوند که دسترسی HTTPS از داخل پراکسی را تأیید کنند.";
 
-            var verified = await _probe.ValidateManyAsync(
+            var verified = await _singBox.ValidateManyAsync(
                 candidates,
                 maxConcurrency: 12,
-                perServerTimeout: TimeSpan.FromSeconds(4.5),
+                perServerTimeout: TimeSpan.FromSeconds(6),
                 progress: (done, total, server) =>
                 {
                     Dispatcher.BeginInvoke(new Action(() =>
@@ -107,10 +104,8 @@ public partial class MainWindow : Window
                 });
 
             foreach (var server in verified
-                         .OrderBy(server => server.RestrictedNetworkPriority)
-                         .ThenBy(server => server.MeasuredLatencyMs ?? int.MaxValue)
-                         .ThenByDescending(server => server.SpeedBitsPerSecond)
-                         .ThenByDescending(server => server.Score))
+                         .OrderBy(server => server.MeasuredLatencyMs ?? int.MaxValue)
+                         .ThenBy(server => server.Protocol.Equals("vless", StringComparison.OrdinalIgnoreCase) ? 0 : 1))
                 _servers.Add(server);
 
             _serverView?.Refresh();
@@ -118,12 +113,12 @@ public partial class MainWindow : Window
 
             var failedSources = directory.FailedSources.Count == 0
                 ? ""
-                : $"؛ {directory.FailedSources.Count} مسیر دریافت ناموفق بود";
+                : $"؛ {directory.FailedSources.Count} منبع دریافت ناموفق بود";
             ListStatusText.Text =
-                $"{verified.Count:N0} سرور از {candidates.Length:N0} سرور دریافت‌شده آزمون OpenVPN را با موفقیت گذراندند{failedSources}.";
+                $"{verified.Count:N0} پروفایل از {candidates.Length:N0} گزینهٔ آزمایش‌شده دسترسی HTTPS واقعی داشتند{failedSources}.";
             FooterStatusText.Text = verified.Count == 0
-                ? "هیچ سرور فعالی پیدا نشد؛ فهرست را دوباره تازه کنید."
-                : "فقط سرورهایی نمایش داده می‌شوند که آزمون سریع OpenVPN را گذرانده‌اند؛ اینترنت نهایی هنگام اتصال بررسی می‌شود.";
+                ? "هیچ پروفایلی اینترنت واقعی نداد؛ فهرست را تازه کنید و دوباره آزمایش کنید."
+                : "فقط پروفایل‌هایی نمایش داده می‌شوند که تست HTTPS از داخل sing-box را گذرانده‌اند؛ تونل کامل نیز هنگام اتصال دوباره آزمایش می‌شود.";
         }
         catch (Exception ex)
         {
@@ -180,16 +175,14 @@ public partial class MainWindow : Window
         {
             if (!_shutdownInProgress)
                 MessageBox.Show(this,
-                    "هیچ سروری که آزمون اتصال OpenVPN را بگذراند پیدا نشد. اینترنت را بررسی و فهرست را دوباره تازه کنید.",
+                    "هیچ سروری که آزمون اتصال sing-box را بگذراند پیدا نشد. اینترنت را بررسی و فهرست را دوباره تازه کنید.",
                     "سرور فعالی پیدا نشد", MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
 
         var candidates = _servers
-            .OrderBy(server => server.RestrictedNetworkPriority)
-            .ThenBy(server => server.MeasuredLatencyMs ?? int.MaxValue)
-            .ThenByDescending(server => server.SpeedBitsPerSecond)
-            .ThenByDescending(server => server.Score)
+            .OrderBy(server => server.MeasuredLatencyMs ?? int.MaxValue)
+            .ThenBy(server => server.Protocol.Equals("vless", StringComparison.OrdinalIgnoreCase) ? 0 : 1)
             .Take(4)
             .ToArray();
 
@@ -209,8 +202,8 @@ public partial class MainWindow : Window
                 FooterStatusText.Text = "در حال اتصال و بررسی اینترنت واقعی داخل تونل…";
                 try
                 {
-                    await _openVpn.ConnectAsync(
-                        server, connectionTimeout: TimeSpan.FromSeconds(10));
+                    await _singBox.ConnectAsync(
+                        server, connectionTimeout: TimeSpan.FromSeconds(25));
                     ServerGrid.SelectedItem = server;
                     ListStatusText.Text = $"اتصال اینترنت تأیید شد؛ متصل به {server.Country} — {server.IpAddress}.";
                     FooterStatusText.Text = "VPN متصل است.";
@@ -255,10 +248,10 @@ public partial class MainWindow : Window
     {
         if (_busy || _isConnected || _isConnecting || _isDisconnecting || _shutdownInProgress) return;
         _isConnecting = true;
-        SetBusy(true, "در حال اتصال OpenVPN؛ حداکثر ۱۸ ثانیه… برای لغو «قطع اتصال» را بزنید.");
+        SetBusy(true, "در حال اتصال sing-box؛ حداکثر ۲۵ ثانیه… برای لغو «قطع اتصال» را بزنید.");
         try
         {
-            await _openVpn.ConnectAsync(server);
+            await _singBox.ConnectAsync(server);
             ListStatusText.Text = $"اتصال به {server.Country} برقرار شد.";
             AppendLog("اتصال با موفقیت کامل شد.");
         }
@@ -293,7 +286,7 @@ public partial class MainWindow : Window
     private async Task DisconnectVpnAsync()
     {
         if (_isDisconnecting || _shutdownInProgress) return;
-        if (!_isConnecting && !_isConnected && !_openVpn.IsRunning) return;
+        if (!_isConnecting && !_isConnected && !_singBox.IsRunning) return;
 
         _isDisconnecting = true;
         SetBusy(true, _isConnecting
@@ -301,8 +294,8 @@ public partial class MainWindow : Window
             : "در حال قطع کنترل‌شده VPN و بازیابی شبکه…");
         try
         {
-            await _openVpn.DisconnectAsync();
-            ListStatusText.Text = "VPN قطع شد؛ فرایند OpenVPN متوقف و نشست پاک‌سازی شد.";
+            await _singBox.DisconnectAsync();
+            ListStatusText.Text = "VPN قطع شد؛ فرایند sing-box متوقف و نشست پاک‌سازی شد.";
             FooterStatusText.Text = "اتصال قطع است و شبکه به حالت عادی برگشته است.";
         }
         catch (Exception ex)
@@ -350,7 +343,7 @@ public partial class MainWindow : Window
             if (answer != MessageBoxResult.Yes) return;
             var progress = new Progress<int>(p => FooterStatusText.Text = $"دانلود به‌روزرسانی: {p}%");
             var installer = await _updates.DownloadAndVerifyAsync(update, progress);
-            await _openVpn.DisconnectAsync();
+            await _singBox.DisconnectAsync();
             MessageBox.Show(this, "فایل نصب دریافت و سلامت آن تأیید شد. پس از خروج کامل برنامه، نصب‌کننده باز می‌شود و نسخه فعلی را به‌روزرسانی می‌کند.", "آمادهٔ نصب", MessageBoxButton.OK, MessageBoxImage.Information);
             UpdateService.ScheduleInstallerAfterExit(installer, Environment.ProcessId);
             _exitRequested = true;
@@ -360,27 +353,27 @@ public partial class MainWindow : Window
         finally { SetBusy(false); }
     }
 
-    private async void InstallOpenVpnButton_Click(object sender, RoutedEventArgs e)
+    private async void InstallEngineButton_Click(object sender, RoutedEventArgs e)
     {
-        var answer = MessageBox.Show(this,
-            "Windows Package Manager تلاش می‌کند نسخهٔ OpenVPN موجود در مخزن بسته‌های ویندوز را نصب کند. برای نصب ممکن است تأیید مدیر سیستم لازم باشد. ادامه می‌دهید؟",
-            "نصب OpenVPN", MessageBoxButton.YesNo, MessageBoxImage.Question);
-        if (answer != MessageBoxResult.Yes) return;
+        if (_busy) return;
         try
         {
-            SetBusy(true, "در حال اجرای نصب OpenVPN با winget…");
-            var exitCode = await OpenVpnService.InstallWithWingetAsync();
-            if (exitCode == 0)
-                MessageBox.Show(this, "فرمان نصب پایان یافت. برنامه را دوباره باز کنید تا وجود openvpn.exe بررسی شود.", "نصب OpenVPN", MessageBoxButton.OK, MessageBoxImage.Information);
-            else
-                MessageBox.Show(this, $"winget با کد {exitCode} پایان یافت. از صفحهٔ رسمی OpenVPN کمک بگیرید.", "نصب OpenVPN", MessageBoxButton.OK, MessageBoxImage.Warning);
+            SetBusy(true, "در حال دریافت و بررسی موتور رسمی sing-box و درایور TUN…");
+            var executable = await _singBox.EnsureRuntimeAsync();
+            MessageBox.Show(this,
+                "موتور sing-box و درایور رسمی Wintun با موفقیت دریافت و بررسی شدند. اکنون می‌توانید فهرست سرورها را تازه‌سازی کنید.",
+                "آماده‌سازی موتور اتصال", MessageBoxButton.OK, MessageBoxImage.Information);
+            FooterStatusText.Text = Path.GetFileName(executable) + " آماده است.";
         }
-        catch (Exception ex) { MessageBox.Show(this, ex.Message, "نصب ناموفق", MessageBoxButton.OK, MessageBoxImage.Warning); }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, ex.Message, "آماده‌سازی موتور ناموفق", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
         finally { SetBusy(false); }
     }
 
-    private void OpenVpnSiteButton_Click(object sender, RoutedEventArgs e)
-        => Process.Start(new ProcessStartInfo("https://community.openvpn.net/Downloads") { UseShellExecute = true });
+    private void EngineSiteButton_Click(object sender, RoutedEventArgs e)
+        => Process.Start(new ProcessStartInfo("https://github.com/SagerNet/sing-box/releases") { UseShellExecute = true });
 
 
     private void LanguageButton_Click(object sender, RoutedEventArgs e)
@@ -396,11 +389,11 @@ public partial class MainWindow : Window
             FlowDirection = System.Windows.FlowDirection.LeftToRight;
             Title = "Raahat VPN";
             AppTitleText.Text = "Raahat VPN";
-            AppSubtitleText.Text = "Find and connect to free public VPN relays";
+            AppSubtitleText.Text = "Find and connect to public V2Ray profiles";
             LanguageButton.Content = "فارسی";
             ServersTab.Header = "Servers";
             SettingsTab.Header = "Settings";
-            SearchBox.ToolTip = "Search by country or IP";
+            SearchBox.ToolTip = "Search by profile name or host";
             RefreshButton.Content = "Refresh servers";
             AutoConnectButton.Content = "Auto-connect best";
             ConnectButton.Content = "Connect selected";
@@ -414,32 +407,26 @@ public partial class MainWindow : Window
             UpdateSectionTitleText.Text = "Update center";
             UpdateDescriptionText.Text = "Downloads the latest official release, verifies the installer with SHA-256 and updates your existing installation.";
             SecurityTitleText.Text = "Security and limitations";
-            SecurityDescriptionText.Text = "VPN Gate relays are operated by volunteers. GitHub/CDN mirrors only provide alternate directory download paths. OpenVPN over TCP/443 may work on some networks, but bypassing network restrictions is not guaranteed. A connection is successful only after internet access through the tunnel is tested. Public relays may keep connection logs; do not use them for banking or sensitive activity.";
+            SecurityDescriptionText.Text = "Public V2Ray profiles are operated by third parties. Their availability, speed and privacy are not guaranteed. A server is shown only after an HTTPS request succeeds through the local proxy; full-tunnel access is tested again when connecting. Do not use public profiles for banking or confidential data.";
             GitHubLabelText.Text = "GitHub repository for updates";
             AutoRefreshCheckBox.Content = "Refresh server list when the app starts";
             SaveSettingsButton.Content = "Save settings";
             CheckUpdateButton.Content = "Check for updates";
-            OpenVpnTitleText.Text = "OpenVPN engine";
-            OpenVpnDescText.Text = "OpenVPN Community must be installed on Windows. This application does not use WireGuard.";
-            OpenVpnFootnoteText.Text = "Use the official OpenVPN publisher and check its official page for the current stable release.";
-            ServerValidationHintText.Text = "Only servers with a successful OpenVPN handshake are shown.";
-            InstallOpenVpnButton.Content = "Install OpenVPN with winget";
-            OpenVpnSiteButton.Content = "Official download page";
-            ServerGrid.Columns[0].Header = "Country";
-            ServerGrid.Columns[1].Header = "Name / Host";
-            ServerGrid.Columns[2].Header = "IP";
-            ServerGrid.Columns[3].Header = "Protocol";
-            ServerGrid.Columns[4].Header = "Port";
-            ServerGrid.Columns[5].Header = "Handshake time";
-            ServerGrid.Columns[6].Header = "Source ping";
-            ServerGrid.Columns[7].Header = "Advertised speed";
-            ServerGrid.Columns[8].Header = "Users";
-            ServerGrid.Columns[9].Header = "Uptime";
-            ServerGrid.Columns[10].Header = "Source score";
-            ServerGrid.Columns[11].Header = "Validation";
-            ServerGrid.Columns[12].Header = "Directory sources";
+            EngineTitleText.Text = "sing-box tunnel engine";
+            EngineDescText.Text = "The official sing-box core and signed Wintun tunnel driver are downloaded and SHA-256 verified automatically. VLESS, VMess, Trojan and Shadowsocks profiles are supported.";
+            EngineFootnoteText.Text = "The official sing-box engine and signed Wintun driver are downloaded and verified before use.";
+            ServerValidationHintText.Text = "Only profiles that pass a real HTTPS request through the proxy are shown.";
+            InstallEngineButton.Content = "Install / update sing-box engine";
+            EngineSiteButton.Content = "Official sing-box releases";
+            ServerGrid.Columns[0].Header = "Profile";
+            ServerGrid.Columns[1].Header = "Host / IP";
+            ServerGrid.Columns[2].Header = "Protocol";
+            ServerGrid.Columns[3].Header = "Port";
+            ServerGrid.Columns[4].Header = "Measured latency";
+            ServerGrid.Columns[5].Header = "Subscription source";
+            ServerGrid.Columns[6].Header = "Connectivity test";
             ConnectionStatusText.Text = _isConnected ? "● Connected" : "● Disconnected";
-            FooterInfoText.Text = "Server directory: VPN Gate + GitHub/CDN mirrors  |  Tunnel: OpenVPN Community";
+            FooterInfoText.Text = "Sources: public V2Ray subscriptions  |  Tunnel: sing-box / Wintun";
             FooterVersionText.Text = $"Raahat VPN {HeaderVersionText.Text}";
         }
         else
@@ -447,11 +434,11 @@ public partial class MainWindow : Window
             FlowDirection = System.Windows.FlowDirection.RightToLeft;
             Title = "راحت VPN";
             AppTitleText.Text = "راحت VPN";
-            AppSubtitleText.Text = "پیدا کردن و اتصال به سرورهای عمومی رایگان";
+            AppSubtitleText.Text = "پیدا کردن و اتصال به پروفایل‌های عمومی V2Ray";
             LanguageButton.Content = "English";
             ServersTab.Header = "سرورها";
             SettingsTab.Header = "تنظیمات";
-            SearchBox.ToolTip = "جست‌وجوی کشور یا IP";
+            SearchBox.ToolTip = "جست‌وجوی نام پروفایل یا میزبان";
             RefreshButton.Content = "به‌روزرسانی فهرست";
             AutoConnectButton.Content = "اتصال خودکار به بهترین";
             ConnectButton.Content = "اتصال به سرور انتخابی";
@@ -465,32 +452,26 @@ public partial class MainWindow : Window
             UpdateSectionTitleText.Text = "مرکز به‌روزرسانی";
             UpdateDescriptionText.Text = "آخرین نسخه رسمی را دریافت می‌کند، فایل نصب را با SHA-256 بررسی می‌کند و نسخه فعلی را به‌روزرسانی می‌کند.";
             SecurityTitleText.Text = "امنیت و محدودیت‌ها";
-            SecurityDescriptionText.Text = "سرورهای VPN Gate را داوطلبان اداره می‌کنند و آینه‌های GitHub/CDN فقط مسیر دریافت فهرست را جایگزین می‌کنند. OpenVPN روی TCP/443 در بعضی شبکه‌ها ممکن است کار کند، اما تضمین عبور از محدودیت‌های شبکه وجود ندارد. اتصال فقط پس از آزمون اینترنت داخل تونل موفق اعلام می‌شود. سرورهای عمومی ممکن است گزارش اتصال نگه دارند؛ اطلاعات بانکی یا محرمانه وارد نکنید.";
+            SecurityDescriptionText.Text = "پروفایل‌های عمومی V2Ray را اشخاص ثالث منتشر می‌کنند و پایداری، سرعت یا حریم خصوصی آن‌ها تضمین نمی‌شود. هر پروفایل فقط پس از موفقیت درخواست HTTPS از داخل پراکسی نمایش داده می‌شود و هنگام اتصال، تونل کامل دوباره آزمایش می‌شود. برای بانکداری یا اطلاعات محرمانه از پروفایل‌های عمومی استفاده نکنید.";
             GitHubLabelText.Text = "مخزن GitHub برای دریافت به‌روزرسانی";
             AutoRefreshCheckBox.Content = "هنگام اجرای برنامه، فهرست سرورها به‌روزرسانی شود";
             SaveSettingsButton.Content = "ذخیره تنظیمات";
             CheckUpdateButton.Content = "بررسی به‌روزرسانی برنامه";
-            OpenVpnTitleText.Text = "موتور اتصال OpenVPN";
-            OpenVpnDescText.Text = "برای ایجاد تونل VPN باید OpenVPN Community روی ویندوز نصب باشد. برنامه از WireGuard استفاده نمی‌کند.";
-            OpenVpnFootnoteText.Text = "نسخه نصب‌شده باید از ناشر رسمی OpenVPN باشد. برای دریافت نسخه پایدار، صفحه رسمی را بررسی کنید.";
-            ServerValidationHintText.Text = "فقط سرورهایی نمایش داده می‌شوند که handshake واقعی OpenVPN را با موفقیت گذرانده باشند.";
-            InstallOpenVpnButton.Content = "نصب OpenVPN با winget";
-            OpenVpnSiteButton.Content = "صفحهٔ رسمی دانلود";
-            ServerGrid.Columns[0].Header = "کشور";
-            ServerGrid.Columns[1].Header = "نام / میزبان";
-            ServerGrid.Columns[2].Header = "IP";
-            ServerGrid.Columns[3].Header = "پروتکل";
-            ServerGrid.Columns[4].Header = "پورت";
-            ServerGrid.Columns[5].Header = "زمان handshake";
-            ServerGrid.Columns[6].Header = "پینگ منبع";
-            ServerGrid.Columns[7].Header = "سرعت اعلامی";
-            ServerGrid.Columns[8].Header = "کاربران";
-            ServerGrid.Columns[9].Header = "مدت فعالیت";
-            ServerGrid.Columns[10].Header = "امتیاز منبع";
-            ServerGrid.Columns[11].Header = "وضعیت اعتبارسنجی";
-            ServerGrid.Columns[12].Header = "مسیرهای فهرست";
+            EngineTitleText.Text = "موتور تونل sing-box";
+            EngineDescText.Text = "موتور رسمی sing-box و درایور امضاشده Wintun به‌صورت خودکار دریافت و با SHA-256 بررسی می‌شوند. پروفایل‌های VLESS، VMess، Trojan و Shadowsocks پشتیبانی می‌شوند.";
+            EngineFootnoteText.Text = "موتور رسمی و درایور امضاشده پیش از استفاده دریافت و بررسی می‌شوند.";
+            ServerValidationHintText.Text = "فقط پروفایل‌هایی نمایش داده می‌شوند که تست واقعی HTTPS از داخل پراکسی را گذرانده باشند.";
+            InstallEngineButton.Content = "نصب / به‌روزرسانی موتور sing-box";
+            EngineSiteButton.Content = "انتشارهای رسمی sing-box";
+            ServerGrid.Columns[0].Header = "نام پروفایل";
+            ServerGrid.Columns[1].Header = "میزبان / IP";
+            ServerGrid.Columns[2].Header = "پروتکل";
+            ServerGrid.Columns[3].Header = "پورت";
+            ServerGrid.Columns[4].Header = "تأخیر واقعی";
+            ServerGrid.Columns[5].Header = "منبع اشتراک";
+            ServerGrid.Columns[6].Header = "آزمون اتصال";
             ConnectionStatusText.Text = _isConnected ? "● متصل" : "● قطع";
-            FooterInfoText.Text = "فهرست: VPN Gate + آینه‌های GitHub/CDN  |  تونل: OpenVPN Community";
+            FooterInfoText.Text = "منابع: سابسکریپشن‌های عمومی V2Ray  |  تونل: sing-box / Wintun";
             FooterVersionText.Text = $"راحت VPN {HeaderVersionText.Text}";
         }
 
@@ -539,7 +520,7 @@ public partial class MainWindow : Window
             (_isConnecting || (!blocked && _isConnected));
         SaveSettingsButton.IsEnabled = !blocked;
         CheckUpdateButton.IsEnabled = !blocked;
-        InstallOpenVpnButton.IsEnabled = !blocked;
+        InstallEngineButton.IsEnabled = !blocked;
         UpdateTrayState();
     }
 
@@ -660,7 +641,7 @@ public partial class MainWindow : Window
         try
         {
             // Always await cleanup, including when the user exits during a handshake.
-            await _openVpn.DisposeAsync();
+            await _singBox.DisposeAsync();
         }
         catch (Exception ex)
         {
