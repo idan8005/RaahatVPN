@@ -118,20 +118,14 @@
                                   GridLinesVisibility="Horizontal" BorderThickness="0"
                                   Background="White" RowHeaderWidth="0" SelectionUnit="FullRow">
                             <DataGrid.Columns>
-                                <DataGridTextColumn Header="کشور" Binding="{Binding Country}" Width="1.15*" />
-                                <DataGridTextColumn Header="نام / میزبان" Binding="{Binding DisplayName}" Width="1.25*" />
-                                <DataGridTextColumn Header="IP" Binding="{Binding IpAddress}" Width="1.05*" />
-                                <DataGridTextColumn Header="پروتکل" Binding="{Binding Protocol}" Width="0.62*" />
-                                <DataGridTextColumn Header="پورت" Binding="{Binding Port}" Width="0.48*" />
-                                <DataGridTextColumn Header="زمان handshake" Binding="{Binding MeasuredLatencyText}" Width="0.82*" />
-                                <DataGridTextColumn Header="پینگ منبع" Binding="{Binding SourcePingText}" Width="0.72*" />
-                                <DataGridTextColumn Header="سرعت اعلامی" Binding="{Binding SpeedText}" Width="0.82*" />
-                                <DataGridTextColumn Header="کاربران" Binding="{Binding SessionsText}" Width="0.60*" />
-                                <DataGridTextColumn Header="مدت فعالیت" Binding="{Binding UptimeText}" Width="0.72*" />
-                                <DataGridTextColumn Header="امتیاز منبع" Binding="{Binding ScoreText}" Width="0.72*" />
-                                <DataGridTextColumn Header="اعتبارسنجی" Binding="{Binding ProbeStatus}" Width="1.05*" />
-                                <DataGridTextColumn Header="مسیرهای فهرست" Binding="{Binding SourcesText}" Width="1.45*" />
-                            </DataGrid.Columns>
+                                <DataGridTextColumn Header="نام پروفایل" Binding="{Binding DisplayName}" Width="1.55*" />
+                                <DataGridTextColumn Header="میزبان / IP" Binding="{Binding IpAddress}" Width="1.25*" />
+                                <DataGridTextColumn Header="پروتکل" Binding="{Binding Protocol}" Width="0.75*" />
+                                <DataGridTextColumn Header="پورت" Binding="{Binding Port}" Width="0.55*" />
+                                <DataGridTextColumn Header="تأخیر واقعی" Binding="{Binding MeasuredLatencyText}" Width="0.9*" />
+                                <DataGridTextColumn Header="منبع اشتراک" Binding="{Binding SourcesText}" Width="1.25*" />
+                                <DataGridTextColumn Header="آزمون اتصال" Binding="{Binding ProbeStatus}" Width="1.5*" />
+                            </DataGrid.Columns>                          </DataGrid.Columns>
                         </DataGrid>
                     </Border>
 
@@ -192,19 +186,19 @@
                         <Border Background="White" CornerRadius="15" Padding="20"
                                 BorderBrush="#DFE8F0" BorderThickness="1" Margin="0,0,0,13">
                             <StackPanel>
-                                <TextBlock x:Name="OpenVpnTitleText" Text="موتور اتصال OpenVPN"
+                                <TextBlock x:Name="EngineTitleText" Text="موتور تونل sing-box"
                                            FontWeight="Bold" FontSize="16" Foreground="#102A43" />
-                                <TextBlock x:Name="OpenVpnDescText"
-                                           Text="برای ایجاد تونل VPN باید OpenVPN Community روی ویندوز نصب باشد. برنامه از WireGuard استفاده نمی‌کند."
+                                <TextBlock x:Name="EngineDescText"
+                                           Text="موتور رسمی sing-box و درایور امضاشده Wintun به‌صورت خودکار دریافت و با SHA-256 بررسی می‌شوند. پروفایل‌های VLESS، VMess، Trojan و Shadowsocks پشتیبانی می‌شوند."
                                            TextWrapping="Wrap" Foreground="#647A8E"
                                            FontSize="12" Margin="0,6,0,12" />
                                 <StackPanel Orientation="Horizontal">
-                                    <Button x:Name="InstallOpenVpnButton" Content="نصب OpenVPN با winget"
-                                            Background="#E7EEF6" Click="InstallOpenVpnButton_Click" />
-                                    <Button x:Name="OpenVpnSiteButton" Content="صفحه رسمی دانلود"
-                                            Click="OpenVpnSiteButton_Click" />
+                                    <Button x:Name="InstallEngineButton" Content="نصب / به‌روزرسانی موتور sing-box"
+                                            Background="#E7EEF6" Click="InstallEngineButton_Click" />
+                                    <Button x:Name="EngineSiteButton" Content="انتشارهای رسمی sing-box"
+                                            Click="EngineSiteButton_Click" />
                                 </StackPanel>
-                                <TextBlock x:Name="OpenVpnFootnoteText" Text="نسخه نصب‌شده باید از ناشر رسمی OpenVPN باشد. برای دریافت نسخه پایدار، صفحه رسمی را بررسی کنید."
+                                <TextBlock x:Name="EngineFootnoteText" Text="هیچ سابسکریپشن عمومی تضمین‌شده نیست؛ پروفایل‌ها قبل از نمایش با درخواست HTTPS از داخل پراکسی آزمایش می‌شوند."
                                            FontSize="11" Foreground="#8295A7"
                                            TextWrapping="Wrap" Margin="0,7,0,0" />
                             </StackPanel>
@@ -217,7 +211,7 @@
                                            FontWeight="Bold" Foreground="#86520B" FontSize="15" />
                                 <TextBlock x:Name="SecurityDescriptionText" TextWrapping="Wrap"
                                            Foreground="#78551B" FontSize="12" Margin="0,8,0,0"
-                                           Text="سرورهای VPN Gate را داوطلبان اداره می‌کنند و آینه‌های GitHub/CDN فقط مسیر دریافت فهرست را جایگزین می‌کنند. OpenVPN روی TCP/443 در بعضی شبکه‌ها ممکن است کار کند، اما تضمین عبور از محدودیت‌های شبکه وجود ندارد. اتصال فقط پس از آزمون اینترنت داخل تونل موفق اعلام می‌شود. سرورهای عمومی ممکن است گزارش اتصال نگه دارند؛ اطلاعات بانکی یا محرمانه وارد نکنید." />
+                                           Text="پروفایل‌های عمومی را اشخاص ثالث منتشر می‌کنند و پایداری یا حریم خصوصی آن‌ها تضمین نمی‌شود. اتصال فقط پس از آزمون HTTPS از داخل پراکسی و تونل تأیید می‌شود. از سرورهای عمومی برای بانکداری یا انتقال اطلاعات محرمانه استفاده نکنید. موتور sing-box و درایور Wintun فقط از منابع رسمی و با بررسی SHA-256 دریافت می‌شوند." />
                             </StackPanel>
                         </Border>
                     </StackPanel>
@@ -237,7 +231,7 @@
                                Foreground="#D1E2EE" FontSize="11"
                                VerticalAlignment="Center" Margin="3,0,16,0" />
                     <TextBlock x:Name="FooterInfoText"
-                               Text="فهرست سرورها: VPN Gate  |  تونل: OpenVPN Community"
+                               Text="فهرست: سابسکریپشن‌های عمومی V2Ray  |  تونل: sing-box / Wintun"
                                Foreground="#AFC8D9" FontSize="11"
                                VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
                 </StackPanel>

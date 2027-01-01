@@ -22,11 +22,16 @@ jobs:
         uses: actions/setup-dotnet@v5
         with:
           dotnet-version: 11.0.x
+      - name: Run subscription parser and configuration tests
+        shell: pwsh
+        run: |
+          dotnet run --project tests/RaahatVPN.Tests/RaahatVPN.Tests.csproj --configuration Release
+          if ($LASTEXITCODE -ne 0) { throw 'Raahat VPN parser/configuration tests failed' }
       - name: Create unique release version
         id: version
         shell: pwsh
         run: |
-          $version = "0.1.$env:GITHUB_RUN_NUMBER"
+          $version = "0.2.$env:GITHUB_RUN_NUMBER"
           "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
           Write-Host "Building Raahat VPN $version"
       - name: Publish self-contained Windows app

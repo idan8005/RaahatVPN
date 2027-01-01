@@ -19,10 +19,15 @@ jobs:
         uses: actions/setup-dotnet@v5
         with:
           dotnet-version: 11.0.x
-      - name: Restore
+      - name: Restore application
         run: dotnet restore src/RaahatVPN/RaahatVPN.csproj
-      - name: Build
+      - name: Build application
         run: dotnet build src/RaahatVPN/RaahatVPN.csproj --configuration Release --no-restore
+      - name: Run subscription parser and configuration tests
+        shell: pwsh
+        run: |
+          dotnet run --project tests/RaahatVPN.Tests/RaahatVPN.Tests.csproj --configuration Release
+          if ($LASTEXITCODE -ne 0) { throw 'Raahat VPN parser/configuration tests failed' }
       - name: Publish self-contained folder
         run: dotnet publish src/RaahatVPN/RaahatVPN.csproj --configuration Release --runtime win-x64 --self-contained true --output artifacts/publish
       - name: Verify required WPF native components
@@ -55,9 +60,7 @@ jobs:
             }
             throw "RaahatVPN exited during startup. Exit code: $($process.ExitCode)"
           }
-          if (-not (Test-Path $log)) {
-            Write-Host 'The process remained alive but did not create the startup log.'
-          } else {
+          if (Test-Path $log) {
             $startupLog = Get-Content $log -Raw
             Write-Host $startupLog
             if ($startupLog -match 'Fatal exception|Fatal error|Unhandled WPF dispatcher exception|AppDomain unhandled exception') {
@@ -96,7 +99,6 @@ jobs:
             artifacts/installer/RaahatVPN-Setup.exe.sha256
           if-no-files-found: error
       - name: Upload portable build
-        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: RaahatVPN-win-x64

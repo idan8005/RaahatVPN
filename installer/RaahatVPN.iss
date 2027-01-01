@@ -1,6 +1,6 @@
 #define AppName "Raahat VPN"
 #ifndef AppVersion
-  #define AppVersion "0.1.4"
+  #define AppVersion "0.2.0"
 #endif
 #define AppPublisher "Raahat VPN"
 #define AppExeName "RaahatVPN.exe"
@@ -47,3 +47,6 @@ Filename: "{app}\{#AppExeName}"; Description: "Launch Raahat VPN"; Flags: nowait
 
 [UninstallDelete]
 Type: filesandordirs; Name: "{localappdata}\RaahatVPN\Sessions"
+Type: filesandordirs; Name: "{localappdata}\RaahatVPN\ServerChecks"
+Type: filesandordirs; Name: "{localappdata}\RaahatVPN\ConfigChecks"
+Type: filesandordirs; Name: "{localappdata}\RaahatVPN\Runtime"
