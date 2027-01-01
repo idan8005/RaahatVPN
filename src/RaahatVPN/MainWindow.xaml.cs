@@ -611,8 +611,12 @@ public partial class MainWindow : Window
             ValidationFailedItem.Content = "Failed";
             GeneralSectionTitleText.Text = "General preferences";
             CloseToTrayCheckBox.Content = "Keep Raahat VPN running in the notification area when the window is closed";
-            ServerContextConnectItem.Header = "Connect to this server";
-            ServerContextCopyHostItem.Header = "Copy host and port";
+            if (ServerGrid.ContextMenu is System.Windows.Controls.ContextMenu englishContextMenu &&
+                englishContextMenu.Items.Count >= 2)
+            {
+                ((System.Windows.Controls.MenuItem)englishContextMenu.Items[0]).Header = "Connect to this server";
+                ((System.Windows.Controls.MenuItem)englishContextMenu.Items[1]).Header = "Copy host and port";
+            }
             AppSubtitleText.Text = "Find and connect to public V2Ray profiles";
             LanguageButton.Content = "فارسی";
             ServersTab.Header = "Servers";
@@ -631,14 +635,14 @@ public partial class MainWindow : Window
             UpdateSectionTitleText.Text = "Update center";
             UpdateDescriptionText.Text = "Downloads the latest official release, verifies the installer with SHA-256 and updates your existing installation.";
             SecurityTitleText.Text = "Security and limitations";
-            SecurityDescriptionText.Text = "Public V2Ray profiles are operated by third parties. Their availability, speed and privacy are not guaranteed. A server is shown only after an HTTPS request succeeds through the local proxy; full-tunnel access is tested again when connecting. Do not use public profiles for banking or confidential data.";
+            SecurityDescriptionText.Text = "Public V2Ray profiles are operated by third parties. Their availability, speed and privacy are not guaranteed. All discovered profiles remain in the unified list with an explicit test status. Auto-connect uses only verified profiles, and manual connections undergo a full-tunnel test before success is reported. Do not use public profiles for banking or confidential data.";
             GitHubLabelText.Text = "GitHub repository for updates";
             AutoRefreshCheckBox.Content = "Refresh server list when the app starts";
             SaveSettingsButton.Content = "Save settings";
             CheckUpdateButton.Content = "Check for updates";
             EngineTitleText.Text = "sing-box tunnel engine";
             EngineDescText.Text = "The official sing-box core and signed Wintun tunnel driver are downloaded and SHA-256 verified automatically. VLESS, VMess, Trojan and Shadowsocks profiles are supported.";
-            EngineFootnoteText.Text = "The official sing-box engine and signed Wintun driver are downloaded and verified before use.";
+            EngineFootnoteText.Text = "Each discovered profile remains visible with its test result; unverified profiles are not used for automatic connection.";
             ServerValidationHintText.Text = "All unique profiles share one table. Only verified profiles are used for auto-connect.";
             InstallEngineButton.Content = "Install / update sing-box engine";
             EngineSiteButton.Content = "Official sing-box releases";
@@ -682,8 +686,12 @@ public partial class MainWindow : Window
             ValidationFailedItem.Content = "ناموفق";
             GeneralSectionTitleText.Text = "تنظیمات عمومی";
             CloseToTrayCheckBox.Content = "با بستن پنجره، راحت VPN در قسمت آیکون‌های کنار ساعت فعال بماند";
-            ServerContextConnectItem.Header = "اتصال به این سرور";
-            ServerContextCopyHostItem.Header = "کپی میزبان و پورت";
+            if (ServerGrid.ContextMenu is System.Windows.Controls.ContextMenu persianContextMenu &&
+                persianContextMenu.Items.Count >= 2)
+            {
+                ((System.Windows.Controls.MenuItem)persianContextMenu.Items[0]).Header = "اتصال به این سرور";
+                ((System.Windows.Controls.MenuItem)persianContextMenu.Items[1]).Header = "کپی میزبان و پورت";
+            }
             AppSubtitleText.Text = "پیدا کردن و اتصال به پروفایل‌های عمومی V2Ray";
             LanguageButton.Content = "English";
             ServersTab.Header = "سرورها";
@@ -702,14 +710,14 @@ public partial class MainWindow : Window
             UpdateSectionTitleText.Text = "مرکز به‌روزرسانی";
             UpdateDescriptionText.Text = "آخرین نسخه رسمی را دریافت می‌کند، فایل نصب را با SHA-256 بررسی می‌کند و نسخه فعلی را به‌روزرسانی می‌کند.";
             SecurityTitleText.Text = "امنیت و محدودیت‌ها";
-            SecurityDescriptionText.Text = "پروفایل‌های عمومی V2Ray را اشخاص ثالث منتشر می‌کنند و پایداری، سرعت یا حریم خصوصی آن‌ها تضمین نمی‌شود. هر پروفایل فقط پس از موفقیت درخواست HTTPS از داخل پراکسی نمایش داده می‌شود و هنگام اتصال، تونل کامل دوباره آزمایش می‌شود. برای بانکداری یا اطلاعات محرمانه از پروفایل‌های عمومی استفاده نکنید.";
+            SecurityDescriptionText.Text = "پروفایل‌های عمومی V2Ray را اشخاص ثالث منتشر می‌کنند و پایداری، سرعت یا حریم خصوصی آن‌ها تضمین نمی‌شود. تمام پروفایل‌های یکتای دریافت‌شده در یک فهرست دیده می‌شوند و وضعیت آزمون هر ردیف مشخص است. اتصال خودکار فقط از پروفایل‌های تأییدشده استفاده می‌کند؛ اتصال دستی نیز پیش از اعلام موفقیت با تونل کامل آزمایش می‌شود. برای بانکداری یا اطلاعات محرمانه از پروفایل‌های عمومی استفاده نکنید.";
             GitHubLabelText.Text = "مخزن GitHub برای دریافت به‌روزرسانی";
             AutoRefreshCheckBox.Content = "هنگام اجرای برنامه، فهرست سرورها به‌روزرسانی شود";
             SaveSettingsButton.Content = "ذخیره تنظیمات";
             CheckUpdateButton.Content = "بررسی به‌روزرسانی برنامه";
             EngineTitleText.Text = "موتور تونل sing-box";
             EngineDescText.Text = "موتور رسمی sing-box و درایور امضاشده Wintun به‌صورت خودکار دریافت و با SHA-256 بررسی می‌شوند. پروفایل‌های VLESS، VMess، Trojan و Shadowsocks پشتیبانی می‌شوند.";
-            EngineFootnoteText.Text = "موتور رسمی و درایور امضاشده پیش از استفاده دریافت و بررسی می‌شوند.";
+            EngineFootnoteText.Text = "تمام پروفایل‌های دریافت‌شده در فهرست باقی می‌مانند و وضعیت آزمونشان مشخص است؛ پروفایل تأییدنشده برای اتصال خودکار استفاده نمی‌شود.";
             ServerValidationHintText.Text = "همه پروفایل‌های یکتا در یک جدول‌اند؛ اتصال خودکار فقط از گزینه‌های تأییدشده استفاده می‌کند.";
             InstallEngineButton.Content = "نصب / به‌روزرسانی موتور sing-box";
             EngineSiteButton.Content = "انتشارهای رسمی sing-box";
@@ -786,8 +794,14 @@ public partial class MainWindow : Window
         MenuDisconnectItem.IsEnabled = !_isDisconnecting && !_shutdownInProgress &&
             (_isConnecting || _isConnected);
         MenuRefreshItem.IsEnabled = !blocked && !_isConnected;
-        ServerContextConnectItem.IsEnabled = !blocked && !_isConnected && ServerGrid.SelectedItem is VpnServer;
-        ServerContextCopyHostItem.IsEnabled = ServerGrid.SelectedItem is VpnServer;
+        if (ServerGrid.ContextMenu is System.Windows.Controls.ContextMenu contextMenu &&
+            contextMenu.Items.Count >= 2)
+        {
+            if (contextMenu.Items[0] is System.Windows.Controls.MenuItem connectContextItem)
+                connectContextItem.IsEnabled = !blocked && !_isConnected && ServerGrid.SelectedItem is VpnServer;
+            if (contextMenu.Items[1] is System.Windows.Controls.MenuItem copyContextItem)
+                copyContextItem.IsEnabled = ServerGrid.SelectedItem is VpnServer;
+        }
         SaveSettingsButton.IsEnabled = !blocked;
         CheckUpdateButton.IsEnabled = !blocked;
         InstallEngineButton.IsEnabled = !blocked;
