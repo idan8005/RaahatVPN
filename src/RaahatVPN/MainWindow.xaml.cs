@@ -358,7 +358,7 @@ public partial class MainWindow : Window
 
         var candidates = AutoConnectPolicy.SelectCandidates(_servers);
 
-        if (candidates.Length == 0)
+        if (candidates.Count == 0)
         {
             if (!_shutdownInProgress)
                 MessageBox.Show(this,
@@ -369,7 +369,7 @@ public partial class MainWindow : Window
 
         _isConnecting = true;
         SetBusy(true,
-            $"اتصال خودکار: حداکثر {candidates.Length:N0} گزینهٔ تأییدشده بررسی می‌شود؛ برای لغو «قطع اتصال» را بزنید.");
+            $"اتصال خودکار: حداکثر {candidates.Count:N0} گزینهٔ تأییدشده بررسی می‌شود؛ برای لغو «قطع اتصال» را بزنید.");
         var attempted = 0;
         Exception? lastError = null;
         try
@@ -379,7 +379,7 @@ public partial class MainWindow : Window
                 if (_shutdownInProgress) break;
                 attempted++;
                 ListStatusText.Text =
-                    $"تلاش {attempted:N0} از {candidates.Length:N0}: {server.Country} — {server.IpAddress}:{server.Port} ({server.Protocol})";
+                    $"تلاش {attempted:N0} از {candidates.Count:N0}: {server.Country} — {server.IpAddress}:{server.Port} ({server.Protocol})";
                 FooterStatusText.Text = "در حال اتصال و بررسی اینترنت واقعی داخل تونل…";
                 try
                 {
