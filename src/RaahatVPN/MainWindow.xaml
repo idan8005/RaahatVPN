@@ -125,7 +125,7 @@
                                 <DataGridTextColumn Header="تأخیر واقعی" Binding="{Binding MeasuredLatencyText}" Width="0.9*" />
                                 <DataGridTextColumn Header="منبع اشتراک" Binding="{Binding SourcesText}" Width="1.25*" />
                                 <DataGridTextColumn Header="آزمون اتصال" Binding="{Binding ProbeStatus}" Width="1.5*" />
-                            </DataGrid.Columns>                          </DataGrid.Columns>
+                            </DataGrid.Columns>
                         </DataGrid>
                     </Border>
 
