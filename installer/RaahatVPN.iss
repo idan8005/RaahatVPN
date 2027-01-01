@@ -43,7 +43,7 @@ Name: "{autoprograms}\Raahat VPN"; Filename: "{app}\{#AppExeName}"
 Name: "{autodesktop}\Raahat VPN"; Filename: "{app}\{#AppExeName}"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\{#AppExeName}"; Description: "Launch Raahat VPN"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\{#AppExeName}"; Description: "Launch Raahat VPN"; Flags: nowait postinstall skipifsilent runascurrentuser
 
 [UninstallDelete]
 Type: filesandordirs; Name: "{localappdata}\RaahatVPN\Sessions"
