@@ -231,6 +231,15 @@
                                 <CheckBox x:Name="CloseToTrayCheckBox"
                                           Content="با بستن پنجره، برنامه در قسمت آیکون‌های کنار ساعت فعال بماند"
                                           IsChecked="True" Margin="0,12,0,2" />
+                                <TextBlock x:Name="DiagnosticsDescriptionText"
+                                           Text="برای بررسی خطاها، گزارش فنی برنامه را بدون فایل‌های پیکربندی سرورها بسازید."
+                                           TextWrapping="Wrap" Foreground="#71869A" FontSize="11"
+                                           Margin="0,9,0,7" />
+                                <Button x:Name="ExportDiagnosticsButton"
+                                        Content="ساخت گزارش عیب‌یابی"
+                                        HorizontalAlignment="Left"
+                                        Background="#E7EEF6"
+                                        Click="ExportDiagnosticsButton_Click" />
                             </StackPanel>
                         </Border>
 
