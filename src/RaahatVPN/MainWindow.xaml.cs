@@ -82,11 +82,9 @@ public partial class MainWindow : Window
         try
         {
             var directory = await _subscriptions.GetServersAsync();
-            var candidates = directory.Servers
-                .OrderBy(server => server.Protocol.Equals("vless", StringComparison.OrdinalIgnoreCase) ? 0 : 1)
-                .ThenBy(server => server.Name, StringComparer.OrdinalIgnoreCase)
-                .Take(48)
-                .ToArray();
+            // SubscriptionService already interleaves the sources. Preserve that
+            // order so the first test batch includes profiles from every feed.
+            var candidates = directory.Servers.Take(48).ToArray();
 
             ListStatusText.Text =
                 $"{directory.Servers.Count:N0} پروفایل یکتا از {directory.SuccessfulSources.Count:N0} منبع دریافت شد؛ در حال آزمایش حداکثر ۴۸ پروفایل در یک فهرست مشترک…";
