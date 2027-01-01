@@ -5,11 +5,15 @@ using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using RaahatVPN.Application.Abstractions;
+using RaahatVPN.Infrastructure.Storage;
 
 namespace RaahatVPN.Services;
 
-public sealed class UpdateService
+public sealed class UpdateService : IUpdateService
 {
+    private readonly IAppPaths _paths;
+    public UpdateService(IAppPaths? paths = null) => _paths = paths ?? new AppPaths();
     private static readonly string CurrentVersion =
         typeof(UpdateService).Assembly.GetName().Version?.ToString(3) ?? "0.2.0";
     private static readonly HttpClient Http = CreateClient();
@@ -87,12 +91,13 @@ public sealed class UpdateService
         if (response.Content.Headers.ContentLength is long length && (length <= 0 || length > maximumBytes))
             throw new InvalidDataException("حجم نصب‌کننده خارج از محدودهٔ مجاز است.");
 
-        var folder = Path.Combine(Path.GetTempPath(), "RaahatVPN", "Updates");
+        var folder = _paths.UpdatesDirectory;
         Directory.CreateDirectory(folder);
         var destination = Path.Combine(folder, $"RaahatVPN-{update.Version}-Setup.exe");
+        var partial = destination + ".part";
         await using var input = await response.Content.ReadAsStreamAsync(cancellationToken);
         await using (var output = new FileStream(
-            destination, FileMode.Create, FileAccess.Write, FileShare.None, 81920, useAsync: true))
+            partial, FileMode.Create, FileAccess.Write, FileShare.None, 81920, useAsync: true))
         {
             var buffer = new byte[81920];
             long total = 0;
@@ -108,31 +113,42 @@ public sealed class UpdateService
             }
         }
 
-        await using var file = File.OpenRead(destination);
+        await using var file = File.OpenRead(partial);
         var actualHash = Convert.ToHexString(await SHA256.HashDataAsync(file, cancellationToken));
         if (!actualHash.Equals(expectedHash, StringComparison.OrdinalIgnoreCase))
         {
-            try { File.Delete(destination); } catch { }
+            try { File.Delete(partial); } catch { }
             throw new InvalidDataException("بررسی SHA-256 نصب‌کننده ناموفق بود؛ فایل اجرا نشد.");
         }
+        File.Move(partial, destination, overwrite: true);
         return destination;
     }
 
-    public static void ScheduleInstallerAfterExit(string installerPath, int processId)
+    public static void ScheduleInstallerAfterExit(string installerPath, int processId, string installDirectory)
     {
         if (!File.Exists(installerPath))
             throw new FileNotFoundException("فایل نصب‌کننده پیدا نشد.", installerPath);
-        if (processId <= 0)
-            throw new ArgumentOutOfRangeException(nameof(processId));
+        if (processId <= 0) throw new ArgumentOutOfRangeException(nameof(processId));
 
-        var fullPath = Path.GetFullPath(installerPath);
-        var pathBase64 = Convert.ToBase64String(Encoding.UTF8.GetBytes(fullPath));
+        var fullInstallerPath = Path.GetFullPath(installerPath);
+        var fullInstallDirectory = Path.GetFullPath(installDirectory);
+        var installerBase64 = Convert.ToBase64String(Encoding.UTF8.GetBytes(fullInstallerPath));
+        var directoryBase64 = Convert.ToBase64String(Encoding.UTF8.GetBytes(fullInstallDirectory));
+        var processText = processId.ToString(System.Globalization.CultureInfo.InvariantCulture);
         var script =
-            "$installer = [System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String('" + pathBase64 + "')); " +
-            "Wait-Process -Id " + processId.ToString(System.Globalization.CultureInfo.InvariantCulture) + " -ErrorAction SilentlyContinue; " +
-            "if (Test-Path -LiteralPath $installer) { Start-Process -FilePath $installer }";
+            "$installer = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('" + installerBase64 + "')); " +
+            "$installDir = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('" + directoryBase64 + "')); " +
+            "Wait-Process -Id " + processText + " -ErrorAction SilentlyContinue; " +
+            "$backup = Join-Path $env:TEMP ('RaahatVPN-Rollback-' + [guid]::NewGuid().ToString('N')); " +
+            "New-Item -ItemType Directory -Force -Path $backup | Out-Null; " +
+            "Copy-Item -Path (Join-Path $installDir '*') -Destination $backup -Recurse -Force; " +
+            "$result = Start-Process -FilePath $installer -Verb RunAs -Wait -PassThru; " +
+            "if ($result.ExitCode -ne 0) { " +
+            "Get-ChildItem -LiteralPath $installDir -Force | Remove-Item -Recurse -Force; " +
+            "Copy-Item -Path (Join-Path $backup '*') -Destination $installDir -Recurse -Force; " +
+            "exit $result.ExitCode }; " +
+            "Remove-Item -LiteralPath $backup -Recurse -Force -ErrorAction SilentlyContinue";
         var encodedCommand = Convert.ToBase64String(Encoding.Unicode.GetBytes(script));
-
         _ = Process.Start(new ProcessStartInfo
         {
             FileName = "powershell.exe",
@@ -140,7 +156,7 @@ public sealed class UpdateService
             UseShellExecute = false,
             CreateNoWindow = true,
             WindowStyle = ProcessWindowStyle.Hidden,
-            WorkingDirectory = Path.GetDirectoryName(fullPath)!
+            WorkingDirectory = Path.GetDirectoryName(fullInstallerPath)!
         }) ?? throw new InvalidOperationException("فرایند راه‌انداز نصب‌کننده اجرا نشد.");
     }
 
@@ -165,4 +181,3 @@ public sealed class UpdateService
     }
 }
 
-public sealed record UpdateInfo(string Version, string InstallerUrl, string ChecksumUrl, string Repository);

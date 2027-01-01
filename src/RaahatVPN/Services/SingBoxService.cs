@@ -8,11 +8,16 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using RaahatVPN.Models;
+using RaahatVPN.Application.Abstractions;
+using RaahatVPN.Infrastructure.Storage;
 
 namespace RaahatVPN.Services;
 
-public sealed class SingBoxService : IAsyncDisposable
+public sealed class SingBoxService : IVpnEngine
 {
+    private readonly IAppPaths _paths;
+
+    public SingBoxService(IAppPaths? paths = null) => _paths = paths ?? new AppPaths();
     private const string ReleasesApi = "https://api.github.com/repos/SagerNet/sing-box/releases/latest";
     private static readonly Uri[] WintunUrls =
     [
@@ -54,9 +59,7 @@ public sealed class SingBoxService : IAsyncDisposable
         await _runtimeGate.WaitAsync(cancellationToken);
         try
         {
-            var runtimeRoot = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "RaahatVPN", "Runtime");
+            var runtimeRoot = _paths.RuntimeDirectory;
             Directory.CreateDirectory(runtimeRoot);
 
             var currentExe = Path.Combine(runtimeRoot, "sing-box.exe");
@@ -757,13 +760,11 @@ public sealed class SingBoxService : IAsyncDisposable
         lock (output) return (process.ExitCode, output.ToString());
     }
 
-    private static string CreateSessionDirectory(string category)
+    private string CreateSessionDirectory(string category)
     {
-        var root = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "RaahatVPN", category);
-        Directory.CreateDirectory(root);
-        var session = Path.Combine(root, Guid.NewGuid().ToString("N"));
+        if (category is not ("ConfigChecks" or "Probe" or "Sessions"))
+            throw new ArgumentOutOfRangeException(nameof(category));
+        var session = _paths.GetSafePath(Path.Combine(category, Guid.NewGuid().ToString("N")));
         Directory.CreateDirectory(session);
         return session;
     }

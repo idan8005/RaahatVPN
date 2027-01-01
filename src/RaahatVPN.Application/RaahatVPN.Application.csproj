@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><TargetFramework>net11.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable></PropertyGroup>
+  <ItemGroup><ProjectReference Include="..\RaahatVPN.Domain\RaahatVPN.Domain.csproj" /></ItemGroup>
+  <ItemGroup><Compile Include="..\RaahatVPN\Services\AutoConnectPolicy.cs" Link="Policies\AutoConnectPolicy.cs" /></ItemGroup>
+</Project>

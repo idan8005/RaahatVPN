@@ -5,10 +5,11 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using RaahatVPN.Models;
+using RaahatVPN.Application.Abstractions;
 
 namespace RaahatVPN.Services;
 
-public sealed class SubscriptionService
+public sealed class SubscriptionService : ISubscriptionService
 {
     private sealed record SubscriptionSource(string Name, Uri Url);
     private sealed record SourceResult(string Name, string Url, IReadOnlyList<VpnServer> Servers, string? Error);
@@ -542,7 +543,3 @@ public sealed class SubscriptionService
         => values.FirstOrDefault(value => !string.IsNullOrWhiteSpace(value)) ?? "";
 }
 
-public sealed record ServerDirectoryResult(
-    IReadOnlyList<VpnServer> Servers,
-    IReadOnlyList<string> SuccessfulSources,
-    IReadOnlyList<string> FailedSources);
