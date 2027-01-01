@@ -138,12 +138,18 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
-            _servers.Clear();
+            // Keep any profiles already received visible even if the runtime download
+            // or validation step fails. Their row status makes clear they are unverified.
+            foreach (var profile in _servers.Where(profile => !profile.IsReachable &&
+                         profile.ProbeStatus == "در انتظار آزمون"))
+                profile.ProbeStatus = "آزمون انجام نشد؛ موتور یا اتصال را بررسی کنید";
             _serverView?.Refresh();
             ServerGrid.Items.Refresh();
-            ListStatusText.Text = "دریافت یا آزمایش فهرست سرورها ناموفق بود.";
-            FooterStatusText.Text = "خطا در دریافت یا اعتبارسنجی سرورها";
-            MessageBox.Show(this, ex.Message, "خطا در بررسی سرورها",
+            ListStatusText.Text = _servers.Count > 0
+                ? $"{_servers.Count:N0} پروفایل دریافت شد؛ آزمایش خودکار تکمیل نشد."
+                : "دریافت سابسکریپشن‌ها ناموفق بود.";
+            FooterStatusText.Text = "پروفایل‌های دریافت‌شده در جدول باقی مانده‌اند؛ تا تأیید آزمون، اتصال خودکار از آن‌ها استفاده نمی‌کند.";
+            MessageBox.Show(this, ex.Message, "خطا در دریافت یا آزمایش سرورها",
                 MessageBoxButton.OK, MessageBoxImage.Warning);
         }
         finally
