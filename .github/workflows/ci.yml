@@ -23,6 +23,23 @@ jobs:
         run: dotnet restore src/RaahatVPN/RaahatVPN.csproj
       - name: Build application
         run: dotnet build src/RaahatVPN/RaahatVPN.csproj --configuration Release --no-restore
+      - name: Verify installer elevation contract
+        shell: pwsh
+        run: |
+          $installer = Get-Content 'installer/RaahatVPN.iss' -Raw
+          if ($installer -notmatch 'PrivilegesRequired=admin') {
+            throw 'Installer must request administrator privileges.'
+          }
+          if ($installer -notmatch '#define AppExeName "RaahatVPN[.]exe"') {
+            throw 'Installer executable constant is missing or incorrect.'
+          }
+          $runLine = [regex]::Match($installer, '(?im)^Filename:.*AppExeName.*$').Value
+          if ($runLine -notmatch 'postinstall.*runascurrentuser') {
+            throw 'Post-install launch must use the elevated installer token to avoid Windows error 740.'
+          }
+          if ($runLine -match 'runasoriginaluser') {
+            throw 'Post-install launch must not use the non-elevated original-user token.'
+          }
       - name: Run subscription parser and configuration tests
         shell: pwsh
         run: |

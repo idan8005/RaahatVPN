@@ -356,14 +356,9 @@ public partial class MainWindow : Window
         await RefreshServersAsync();
         if (_shutdownInProgress) return;
 
-        var candidates = _servers
-            .Where(server => server.IsReachable)
-            .OrderBy(server => server.MeasuredLatencyMs ?? int.MaxValue)
-            .ThenBy(server => server.Protocol.Equals("vless", StringComparison.OrdinalIgnoreCase) ? 0 : 1)
-            .Take(4)
-            .ToArray();
+        var candidates = AutoConnectPolicy.SelectCandidates(_servers);
 
-        if (candidates.Length == 0)
+        if (candidates.Count == 0)
         {
             if (!_shutdownInProgress)
                 MessageBox.Show(this,
@@ -374,7 +369,7 @@ public partial class MainWindow : Window
 
         _isConnecting = true;
         SetBusy(true,
-            $"اتصال خودکار: حداکثر {candidates.Length:N0} گزینهٔ سریع بررسی می‌شود؛ برای لغو «قطع اتصال» را بزنید.");
+            $"اتصال خودکار: حداکثر {candidates.Count:N0} گزینهٔ تأییدشده بررسی می‌شود؛ برای لغو «قطع اتصال» را بزنید.");
         var attempted = 0;
         Exception? lastError = null;
         try
@@ -384,12 +379,12 @@ public partial class MainWindow : Window
                 if (_shutdownInProgress) break;
                 attempted++;
                 ListStatusText.Text =
-                    $"تلاش {attempted:N0} از {candidates.Length:N0}: {server.Country} — {server.IpAddress}:{server.Port} ({server.Protocol})";
+                    $"تلاش {attempted:N0} از {candidates.Count:N0}: {server.Country} — {server.IpAddress}:{server.Port} ({server.Protocol})";
                 FooterStatusText.Text = "در حال اتصال و بررسی اینترنت واقعی داخل تونل…";
                 try
                 {
                     await _singBox.ConnectAsync(
-                        server, connectionTimeout: TimeSpan.FromSeconds(25));
+                        server, connectionTimeout: TimeSpan.FromSeconds(18));
                     server.IsReachable = true;
                     server.ProbeStatus = "اتصال کامل و اینترنت تأیید شد";
                     ServerGrid.SelectedItem = server;
@@ -448,8 +443,15 @@ public partial class MainWindow : Window
         catch (OperationCanceledException)
         {
             SetConnectionState(false);
+            server.IsReachable = false;
+            server.ProbeStatus = _isEnglish
+                ? "Connection attempt cancelled"
+                : "تلاش اتصال لغو شد";
+            _serverView?.Refresh();
             if (!_shutdownInProgress)
-                ListStatusText.Text = "اتصال لغو شد؛ منابع شبکه در حال بازیابی هستند.";
+                ListStatusText.Text = _isEnglish
+                    ? "Connection cancelled; network resources are being restored."
+                    : "اتصال لغو شد؛ منابع شبکه در حال بازیابی هستند.";
         }
         catch (Exception ex)
         {
@@ -609,6 +611,8 @@ public partial class MainWindow : Window
             ValidationFailedItem.Content = "Failed";
             GeneralSectionTitleText.Text = "General preferences";
             CloseToTrayCheckBox.Content = "Keep Raahat VPN running in the notification area when the window is closed";
+            DiagnosticsDescriptionText.Text = "Create a support ZIP with app logs and system information. Server profiles and subscription links are excluded.";
+            ExportDiagnosticsButton.Content = "Create diagnostic ZIP";
             if (ServerGrid.ContextMenu is System.Windows.Controls.ContextMenu englishContextMenu &&
                 englishContextMenu.Items.Count >= 2)
             {
@@ -684,6 +688,8 @@ public partial class MainWindow : Window
             ValidationFailedItem.Content = "ناموفق";
             GeneralSectionTitleText.Text = "تنظیمات عمومی";
             CloseToTrayCheckBox.Content = "با بستن پنجره، راحت VPN در قسمت آیکون‌های کنار ساعت فعال بماند";
+            DiagnosticsDescriptionText.Text = "برای بررسی خطاها، گزارش فنی برنامه را بسازید؛ پیکربندی و لینک اشتراک سرورها در آن قرار نمی‌گیرد.";
+            ExportDiagnosticsButton.Content = "ساخت گزارش عیب‌یابی";
             if (ServerGrid.ContextMenu is System.Windows.Controls.ContextMenu persianContextMenu &&
                 persianContextMenu.Items.Count >= 2)
             {
@@ -742,7 +748,39 @@ public partial class MainWindow : Window
 
     private void AppendLog(string line)
     {
+        StartupLog.Write(line);
         FooterStatusText.Text = line.Length > 80 ? line[..80] + "…" : line;
+    }
+
+    private void ExportDiagnosticsButton_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var packagePath = DiagnosticsService.CreatePackage();
+            FooterStatusText.Text = _isEnglish
+                ? "Diagnostic package created."
+                : "گزارش عیب‌یابی ساخته شد.";
+            MessageBox.Show(this,
+                (_isEnglish
+                    ? "The diagnostic ZIP was saved here:\n\n"
+                    : "فایل گزارش عیب‌یابی در این مسیر ذخیره شد:\n\n") + packagePath +
+                (_isEnglish
+                    ? "\n\nIt contains app logs and system information, not server configurations or subscription links."
+                    : "\n\nاین فایل شامل گزارش برنامه و اطلاعات سیستم است و پیکربندی یا لینک اشتراک سرورها را شامل نمی‌شود."),
+                _isEnglish ? "Diagnostic package ready" : "گزارش عیب‌یابی آماده است",
+                MessageBoxButton.OK, MessageBoxImage.Information);
+            Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{packagePath}\"")
+            {
+                UseShellExecute = true
+            });
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, ex.Message,
+                _isEnglish ? "Diagnostic export failed" : "ساخت گزارش ناموفق بود",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+            StartupLog.Write("Diagnostic package export failed.", ex);
+        }
     }
 
     private void SetConnectionState(bool connected)
