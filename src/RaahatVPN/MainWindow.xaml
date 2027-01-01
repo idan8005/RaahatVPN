@@ -189,9 +189,9 @@
                             </DataGrid.Columns>
                             <DataGrid.ContextMenu>
                                 <ContextMenu>
-                                    <MenuItem x:Name="ServerContextConnectItem" Header="Connect to this server"
+                                    <MenuItem Header="Connect to this server"
                                               Click="ServerContextConnect_Click" />
-                                    <MenuItem x:Name="ServerContextCopyHostItem" Header="Copy host and port"
+                                    <MenuItem Header="Copy host and port"
                                               Click="ServerContextCopyHost_Click" />
                                 </ContextMenu>
                             </DataGrid.ContextMenu>
