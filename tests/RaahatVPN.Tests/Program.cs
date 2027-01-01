@@ -114,4 +114,36 @@ filterPending.ProbeStatus = "Full tunnel test failed";
 Assert(ServerListFilter.Matches(filterPending, null, "all", "failed"),
     "Failed status filter includes tested profiles that failed");
 
+var autoConnectProfiles = Enumerable.Range(1, 14)
+    .Select(index => new VpnServer
+    {
+        Name = $"Candidate-{index:00}",
+        IpAddress = $"198.51.100.{index}",
+        Country = "Test",
+        Protocol = index % 3 == 0 ? "trojan" : "vless",
+        Port = 443,
+        MeasuredLatencyMs = index * 5,
+        IsReachable = true
+    })
+    .ToList();
+autoConnectProfiles.Add(new VpnServer
+{
+    Name = "Unverified-fast",
+    IpAddress = "198.51.100.250",
+    Country = "Test",
+    Protocol = "vless",
+    Port = 443,
+    MeasuredLatencyMs = 1,
+    IsReachable = false
+});
+var autoCandidates = AutoConnectPolicy.SelectCandidates(autoConnectProfiles);
+Assert(autoCandidates.Count == AutoConnectPolicy.MaximumCandidates,
+    "Automatic connection evaluates more than four verified candidates");
+Assert(autoCandidates.All(profile => profile.IsReachable),
+    "Automatic connection excludes every unverified profile");
+Assert(autoCandidates[0].Name == "Candidate-01",
+    "Automatic connection prioritizes the lowest measured latency");
+Assert(AutoConnectPolicy.SelectCandidates(autoConnectProfiles, 3).Count == 3,
+    "Automatic candidate policy respects an explicit upper bound");
+
 Console.WriteLine("All Raahat VPN subscription tests passed.");
