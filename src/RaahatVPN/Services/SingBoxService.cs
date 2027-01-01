@@ -223,34 +223,6 @@ public sealed class SingBoxService : IAsyncDisposable
             string.Join(" | ", failures));
     }
 
-    private static async Task<byte[]> DownloadVerifiedWintunAsync(CancellationToken cancellationToken)
-    {
-        var failures = new List<string>();
-        foreach (var source in WintunUrls)
-        {
-            try
-            {
-                var bytes = await DownloadBytesAsync(source, MaxWintunArchiveBytes, cancellationToken);
-                var hash = Convert.ToHexString(SHA256.HashData(bytes));
-                if (hash.Equals(WintunSha256, StringComparison.OrdinalIgnoreCase))
-                    return bytes;
-                failures.Add($"{source.Host}: SHA-256 mismatch");
-            }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-            {
-                throw;
-            }
-            catch (Exception ex)
-            {
-                failures.Add($"{source.Host}: {Limit(ex.Message, 120)}");
-            }
-        }
-
-        throw new HttpRequestException(
-            "دانلود معتبر درایور Wintun از هیچ‌یک از مسیرهای رسمی/آینهٔ تأییدشده موفق نشد. " +
-            string.Join(" | ", failures));
-    }
-
     private static async Task<byte[]> DownloadBytesAsync(
         Uri uri, long maximumBytes, CancellationToken cancellationToken)
     {
