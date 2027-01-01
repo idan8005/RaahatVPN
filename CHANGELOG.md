@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.x — One-table visibility update
+
+- Keep all unique profiles retrieved from the configured subscriptions in one table, including failed and not-yet-tested profiles.
+- Automatically test the first 48 interleaved profiles during refresh.
+- Restrict automatic connection to profiles that passed the HTTPS proxy test.
+- Keep rows visible after a full-tunnel failure and update their status instead of removing them.
+
 ## 0.2.0 — V2Ray-compatible engine
 
 - Replaced VPN Gate / OpenVPN discovery with public V2Ray subscription feeds.

@@ -56,6 +56,14 @@ Assert(SubscriptionService.ParseSubscription(base64Subscription).Count == 4,
 var duplicates = SubscriptionService.ParseSubscription(vless + "\n" + vless);
 Assert(duplicates.Count == 1, "Deduplicates repeated share links");
 
+var feedOne = SubscriptionService.ParseSubscription(vless + "\n" + trojan, "Feed One");
+var feedTwo = SubscriptionService.ParseSubscription(vless + "\n" + vmess, "Feed Two");
+var unifiedList = SubscriptionService.MergeIntoSingleList([feedOne, feedTwo]);
+Assert(unifiedList.Count == 3, "Merges all feed results into one unified list");
+var mergedVless = unifiedList.Single(item => item.Protocol == "vless");
+Assert(mergedVless.Source.Contains("Feed One") && mergedVless.Source.Contains("Feed Two"),
+    "Keeps source names on the single deduplicated profile row");
+
 var malformed = SubscriptionService.ParseSubscription(
     "not-a-profile\nvless://invalid@host:0?security=reality\nvless://bad");
 Assert(malformed.Count == 0, "Rejects malformed and incomplete profiles");

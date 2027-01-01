@@ -1,30 +1,29 @@
-# Build status — v0.2.0
+# Build status — Raahat VPN 0.2.x
 
-## Current branch
+## Existing release
 
-- Branch: `xray-subscription-engine`
-- Base: `main` (existing v0.1.4 release)
-- Status: implementation committed to the feature branch; Windows CI and actual network tests are required before treating this as a release.
+- Latest published release at the time of this update: `v0.2.5`.
+- The V2Ray-compatible engine migration was merged into `main` on 2027-01-01.
+- Windows CI and the Windows release workflow completed successfully for the merged engine release.
+- The installed application and release installer are available from GitHub Releases.
 
-## Implemented in source
+## Current change
 
-- Unified subscription ingestion from two public V2Ray-compatible feeds and CDN mirrors.
-- One combined server collection and one WPF server table; complete duplicate configurations collapse into one row and source names are retained.
-- Parsers for VLESS (TLS/REALITY), VMess, Trojan and Shadowsocks.
-- sing-box Windows x64 runtime bootstrap with GitHub release SHA-256 verification.
-- Wintun 0.14.1 download from the official source plus a checksum-verified mirror; the official archive SHA-256 is pinned.
-- Full-device Wintun TUN configuration, temporary loopback proxy tests and HTTPS connectivity checks.
-- Updated UI, updater version, installer cleanup and Windows CI/release workflows.
-- Parser regression suite and actual sing-box config validation for all supported sample profiles in both proxy and TUN modes.
+- Branch: `show-all-profiles-in-one-list`
+- Purpose: keep every unique profile received from the feeds visible in one WPF table, rather than displaying only the 48 automatically tested candidates.
+- The first 48 interleaved profiles are tested automatically during refresh to keep the operation responsive.
+- Remaining rows stay visible with an explicit "waiting for test" status.
+- Auto-connect uses only profiles that passed the HTTPS proxy test.
+- Manual connection of any row performs a full-tunnel validation before the app reports Connected.
+- Failed full-tunnel attempts update the row status instead of deleting the profile from the unified list.
 
-## Checks
+## Existing verified checks
 
-- Static C# delimiter and XAML event-handler checks: passed in the editing environment.
-- .NET/WPF compilation: must be confirmed by the Windows CI workflow.
-- sing-box config validation: runs as part of the Windows CI test project after downloading the official runtime.
-- Installer compilation and WPF startup smoke test: run by Windows CI.
-- Real connection through public profiles on the user's Windows machine and ISP: not yet tested.
+- Previous Windows CI: green.
+- Previous release workflow: green; self-contained WPF application, startup smoke test and Inno Setup installer completed.
+- Subscription parser and sing-box configuration tests passed in the previous release workflow.
+- Current change still requires its own Windows CI run before merge/release.
 
-## Release gate
+## Network limitation
 
-Do not publish a release until Windows CI is green. CI cannot guarantee that public servers remain available or that a particular Iranian ISP can reach them; those require live testing from that network.
+GitHub Actions can validate compilation, startup and sing-box configuration parsing. It cannot certify that a public server is reachable from every Iranian ISP or remains available over time. Actual access must be tested on the user's own network.

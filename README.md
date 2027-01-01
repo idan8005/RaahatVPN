@@ -31,7 +31,9 @@ A profile is not treated as working merely because a port responds. For each can
 2. Runs sing-box's own configuration check.
 3. Starts a temporary loopback-only mixed proxy.
 4. Sends a real HTTPS request through that proxy.
-5. Displays only profiles that pass this test.
+5. Keeps every unique profile in the same table and updates its test status. The first 48 profiles are tested automatically during refresh; the remaining rows stay visible as "waiting for test". Auto-connect uses only profiles that passed the HTTPS test. A pending profile can still be selected manually and is checked again through a full tunnel.
+
+All received profiles (up to the subscription parser's safety limit) remain visible in that one table, including rows that failed or have not yet been tested. Refresh automatically tests the first 48 interleaved candidates to keep the app responsive. Auto-connect uses only verified rows; manual connection performs a full-tunnel check even for an untested row.
 
 Connection performs a separate full-tunnel check after sing-box starts. HTTPS reachability is tested through the system TUN route and the public IP is compared with the pre-connection IP when the baseline is available.
 

@@ -82,13 +82,24 @@ public partial class MainWindow : Window
         try
         {
             var directory = await _subscriptions.GetServersAsync();
-            // SubscriptionService already interleaves the sources. Preserve that
-            // order so the first test batch includes profiles from every feed.
-            var candidates = directory.Servers.Take(48).ToArray();
+            // Keep every deduplicated profile from every feed in this one table.
+            // Only the first 48 are tested automatically to keep refresh responsive.
+            var allProfiles = directory.Servers.ToArray();
+            foreach (var profile in allProfiles)
+            {
+                profile.IsReachable = false;
+                profile.MeasuredLatencyMs = null;
+                profile.ProbeStatus = "در انتظار آزمون";
+                _servers.Add(profile);
+            }
+
+            var candidates = allProfiles.Take(48).ToArray();
+            _serverView?.Refresh();
+            ServerGrid.Items.Refresh();
 
             ListStatusText.Text =
-                $"{directory.Servers.Count:N0} پروفایل یکتا از {directory.SuccessfulSources.Count:N0} منبع دریافت شد؛ در حال آزمایش حداکثر ۴۸ پروفایل در یک فهرست مشترک…";
-            FooterStatusText.Text = "فقط پروفایل‌هایی نمایش داده می‌شوند که دسترسی HTTPS از داخل پراکسی را تأیید کنند.";
+                $"{allProfiles.Length:N0} پروفایل یکتا از {directory.SuccessfulSources.Count:N0} منبع در یک جدول قرار گرفت؛ در حال آزمایش ۴۸ گزینهٔ نخست…";
+            FooterStatusText.Text = "تمام پروفایل‌ها در همین جدول دیده می‌شوند؛ موارد «در انتظار آزمون» هنوز تأیید نشده‌اند.";
 
             var verified = await _singBox.ValidateManyAsync(
                 candidates,
@@ -103,10 +114,17 @@ public partial class MainWindow : Window
                     }));
                 });
 
-            foreach (var server in verified
-                         .OrderBy(server => server.MeasuredLatencyMs ?? int.MaxValue)
-                         .ThenBy(server => server.Protocol.Equals("vless", StringComparison.OrdinalIgnoreCase) ? 0 : 1))
-                _servers.Add(server);
+            // Keep all discovered rows together: verified first, failed next, and
+            // untested profiles last. The auto-connect action uses verified rows only.
+            var orderedProfiles = _servers
+                .OrderBy(profile => profile.IsReachable ? 0 :
+                    profile.ProbeStatus == "در انتظار آزمون" ? 1 : 2)
+                .ThenBy(profile => profile.MeasuredLatencyMs ?? int.MaxValue)
+                .ThenBy(profile => profile.Name, StringComparer.OrdinalIgnoreCase)
+                .ToArray();
+            _servers.Clear();
+            foreach (var profile in orderedProfiles)
+                _servers.Add(profile);
 
             _serverView?.Refresh();
             ServerGrid.Items.Refresh();
@@ -115,10 +133,8 @@ public partial class MainWindow : Window
                 ? ""
                 : $"؛ {directory.FailedSources.Count} منبع دریافت ناموفق بود";
             ListStatusText.Text =
-                $"{verified.Count:N0} پروفایل از {candidates.Length:N0} گزینهٔ آزمایش‌شده دسترسی HTTPS واقعی داشتند{failedSources}.";
-            FooterStatusText.Text = verified.Count == 0
-                ? "هیچ پروفایلی اینترنت واقعی نداد؛ فهرست را تازه کنید و دوباره آزمایش کنید."
-                : "فقط پروفایل‌هایی نمایش داده می‌شوند که تست HTTPS از داخل sing-box را گذرانده‌اند؛ تونل کامل نیز هنگام اتصال دوباره آزمایش می‌شود.";
+                $"{allProfiles.Length:N0} پروفایل یکتا در یک جدول؛ {candidates.Length:N0} آزمایش شد و {verified.Count:N0} اتصال HTTPS موفق داشت{failedSources}.";
+            FooterStatusText.Text = "همه پروفایل‌ها یکجا نمایش داده می‌شوند؛ اتصال خودکار فقط از گزینه‌های آزمایش‌شده و موفق استفاده می‌کند.";
         }
         catch (Exception ex)
         {
@@ -171,20 +187,23 @@ public partial class MainWindow : Window
 
         // Always retrieve and retest the current directory for every Auto Connect request.
         await RefreshServersAsync();
-        if (_servers.Count == 0 || _shutdownInProgress)
-        {
-            if (!_shutdownInProgress)
-                MessageBox.Show(this,
-                    "هیچ سروری که آزمون اتصال sing-box را بگذراند پیدا نشد. اینترنت را بررسی و فهرست را دوباره تازه کنید.",
-                    "سرور فعالی پیدا نشد", MessageBoxButton.OK, MessageBoxImage.Information);
-            return;
-        }
+        if (_shutdownInProgress) return;
 
         var candidates = _servers
+            .Where(server => server.IsReachable)
             .OrderBy(server => server.MeasuredLatencyMs ?? int.MaxValue)
             .ThenBy(server => server.Protocol.Equals("vless", StringComparison.OrdinalIgnoreCase) ? 0 : 1)
             .Take(4)
             .ToArray();
+
+        if (candidates.Length == 0)
+        {
+            if (!_shutdownInProgress)
+                MessageBox.Show(this,
+                    "هنوز هیچ پروفایل آزمایش‌شده‌ای دسترسی HTTPS موفق نداشته است. می‌توانید یک ردیف در انتظار آزمون را دستی انتخاب کنید یا فهرست را تازه‌سازی کنید.",
+                    "سرور تأییدشده‌ای پیدا نشد", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
 
         _isConnecting = true;
         SetBusy(true,
@@ -204,6 +223,8 @@ public partial class MainWindow : Window
                 {
                     await _singBox.ConnectAsync(
                         server, connectionTimeout: TimeSpan.FromSeconds(25));
+                    server.IsReachable = true;
+                    server.ProbeStatus = "اتصال کامل و اینترنت تأیید شد";
                     ServerGrid.SelectedItem = server;
                     ListStatusText.Text = $"اتصال اینترنت تأیید شد؛ متصل به {server.Country} — {server.IpAddress}.";
                     FooterStatusText.Text = "VPN متصل است.";
@@ -218,8 +239,7 @@ public partial class MainWindow : Window
                 {
                     lastError = ex;
                     server.IsReachable = false;
-                    server.ProbeStatus = "اتصال کامل ناموفق؛ از فهرست حذف شد";
-                    _servers.Remove(server);
+                    server.ProbeStatus = "آزمون تونل کامل ناموفق؛ برای تلاش بعدی نگه داشته شد";
                     _serverView?.Refresh();
                     AppendLog($"سرور {server.IpAddress} اتصال کامل نداشت: {ex.Message}");
                 }
@@ -251,7 +271,10 @@ public partial class MainWindow : Window
         SetBusy(true, "در حال اتصال sing-box؛ حداکثر ۲۵ ثانیه… برای لغو «قطع اتصال» را بزنید.");
         try
         {
+            server.ProbeStatus = "در حال آزمایش اتصال کامل…";
             await _singBox.ConnectAsync(server);
+            server.IsReachable = true;
+            server.ProbeStatus = "اتصال کامل و اینترنت تأیید شد";
             ListStatusText.Text = $"اتصال به {server.Country} برقرار شد.";
             AppendLog("اتصال با موفقیت کامل شد.");
         }
@@ -266,8 +289,7 @@ public partial class MainWindow : Window
             SetConnectionState(false);
             ListStatusText.Text = "اتصال برقرار نشد.";
             server.IsReachable = false;
-            server.ProbeStatus = "اتصال کامل ناموفق؛ از فهرست حذف شد";
-            _servers.Remove(server);
+            server.ProbeStatus = "آزمون تونل کامل ناموفق؛ برای تلاش بعدی نگه داشته شد";
             _serverView?.Refresh();
             AppendLog("خطای اتصال: " + ex.Message);
             if (!_shutdownInProgress)
@@ -415,7 +437,7 @@ public partial class MainWindow : Window
             EngineTitleText.Text = "sing-box tunnel engine";
             EngineDescText.Text = "The official sing-box core and signed Wintun tunnel driver are downloaded and SHA-256 verified automatically. VLESS, VMess, Trojan and Shadowsocks profiles are supported.";
             EngineFootnoteText.Text = "The official sing-box engine and signed Wintun driver are downloaded and verified before use.";
-            ServerValidationHintText.Text = "Only profiles that pass a real HTTPS request through the proxy are shown.";
+            ServerValidationHintText.Text = "All unique profiles share one table. Only verified profiles are used for auto-connect.";
             InstallEngineButton.Content = "Install / update sing-box engine";
             EngineSiteButton.Content = "Official sing-box releases";
             ServerGrid.Columns[0].Header = "Profile";
@@ -460,7 +482,7 @@ public partial class MainWindow : Window
             EngineTitleText.Text = "موتور تونل sing-box";
             EngineDescText.Text = "موتور رسمی sing-box و درایور امضاشده Wintun به‌صورت خودکار دریافت و با SHA-256 بررسی می‌شوند. پروفایل‌های VLESS، VMess، Trojan و Shadowsocks پشتیبانی می‌شوند.";
             EngineFootnoteText.Text = "موتور رسمی و درایور امضاشده پیش از استفاده دریافت و بررسی می‌شوند.";
-            ServerValidationHintText.Text = "فقط پروفایل‌هایی نمایش داده می‌شوند که تست واقعی HTTPS از داخل پراکسی را گذرانده باشند.";
+            ServerValidationHintText.Text = "همه پروفایل‌های یکتا در یک جدول‌اند؛ اتصال خودکار فقط از گزینه‌های تأییدشده استفاده می‌کند.";
             InstallEngineButton.Content = "نصب / به‌روزرسانی موتور sing-box";
             EngineSiteButton.Content = "انتشارهای رسمی sing-box";
             ServerGrid.Columns[0].Header = "نام پروفایل";
