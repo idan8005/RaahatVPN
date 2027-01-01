@@ -98,7 +98,7 @@ public partial class MainWindow : Window
             {
                 profile.IsReachable = false;
                 profile.MeasuredLatencyMs = null;
-                profile.ProbeStatus = "در انتظار آزمون";
+                profile.ProbeStatus = ServerListFilter.PendingStatusText;
                 _servers.Add(profile);
             }
 
@@ -127,7 +127,7 @@ public partial class MainWindow : Window
             // untested profiles last. The auto-connect action uses verified rows only.
             var orderedProfiles = _servers
                 .OrderBy(profile => profile.IsReachable ? 0 :
-                    profile.ProbeStatus == "در انتظار آزمون" ? 1 : 2)
+                    profile.ProbeStatus == ServerListFilter.PendingStatusText ? 1 : 2)
                 .ThenBy(profile => profile.MeasuredLatencyMs ?? int.MaxValue)
                 .ThenBy(profile => profile.Name, StringComparer.OrdinalIgnoreCase)
                 .ToArray();
@@ -152,7 +152,7 @@ public partial class MainWindow : Window
             if (receivedNewDirectory)
             {
                 foreach (var profile in _servers.Where(profile => !profile.IsReachable &&
-                             profile.ProbeStatus == "در انتظار آزمون"))
+                             profile.ProbeStatus == ServerListFilter.PendingStatusText))
                     profile.ProbeStatus = "آزمون انجام نشد؛ موتور یا اتصال را بررسی کنید";
             }
             _serverView?.Refresh();
@@ -182,28 +182,9 @@ public partial class MainWindow : Window
     {
         if (item is not VpnServer server) return false;
 
-        var query = SearchBox?.Text?.Trim();
-        if (!string.IsNullOrWhiteSpace(query) &&
-            !server.Country.Contains(query, StringComparison.CurrentCultureIgnoreCase) &&
-            !server.IpAddress.Contains(query, StringComparison.OrdinalIgnoreCase) &&
-            !server.DisplayName.Contains(query, StringComparison.CurrentCultureIgnoreCase) &&
-            !server.CountryCode.Contains(query, StringComparison.OrdinalIgnoreCase) &&
-            !server.Protocol.Contains(query, StringComparison.OrdinalIgnoreCase))
-            return false;
-
         var protocol = (ProtocolFilterComboBox?.SelectedItem as System.Windows.Controls.ComboBoxItem)?.Tag?.ToString();
-        if (!string.IsNullOrWhiteSpace(protocol) && protocol != "all" &&
-            !server.Protocol.Equals(protocol, StringComparison.OrdinalIgnoreCase))
-            return false;
-
         var validation = (ValidationFilterComboBox?.SelectedItem as System.Windows.Controls.ComboBoxItem)?.Tag?.ToString();
-        return validation switch
-        {
-            "verified" => server.IsReachable,
-            "pending" => !server.IsReachable && server.ProbeStatus == "در انتظار آزمون",
-            "failed" => !server.IsReachable && server.ProbeStatus != "در انتظار آزمون",
-            _ => true
-        };
+        return ServerListFilter.Matches(server, SearchBox?.Text, protocol, validation);
     }
 
     private void SearchBox_TextChanged(object sender, System.Windows.Controls.TextChangedEventArgs e)
