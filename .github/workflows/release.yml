@@ -26,7 +26,17 @@ jobs:
         shell: pwsh
         run: |
           $installer = Get-Content 'installer/RaahatVPN.iss' -Raw
-          if ($installer -notmatch '(?im)^\s*PrivilegesRequired=admin\s*      - name: Run subscription parser and configuration tests
+          if ($installer -notmatch 'PrivilegesRequired=admin') {
+            throw 'Installer must request administrator privileges.'
+          }
+          $runLine = [regex]::Match($installer, '(?im)^Filename:.*RaahatVPN[.]exe.*$').Value
+          if ($runLine -notmatch 'postinstall.*runascurrentuser') {
+            throw 'Post-install launch must use the elevated installer token to avoid Windows error 740.'
+          }
+          if ($runLine -match 'runasoriginaluser') {
+            throw 'Post-install launch must not use the non-elevated original-user token.'
+          }
+      - name: Run subscription parser and configuration tests
         shell: pwsh
         run: |
           dotnet run --project tests/RaahatVPN.Tests/RaahatVPN.Tests.csproj --configuration Release
