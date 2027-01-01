@@ -1,5 +1,15 @@
 # Changelog
 
+## Upcoming — Installer and connection reliability hotfix
+
+- Fix the Finish-page launch failure (Windows error 740) by starting the administrator-required app with the elevated installer token.
+- Add a CI regression gate for the Inno Setup post-install elevation contract.
+- Increase the automatic connection candidate pool to ten verified profiles, ordered by measured latency.
+- Shorten the per-profile automatic connection timeout to keep fallback attempts bounded.
+- Mark a manually cancelled connection attempt explicitly instead of leaving the row in a stale "connecting" state.
+- Add a diagnostic ZIP export with application logs and system metadata; server profiles and subscription URLs are not packaged.
+- Synchronize and rotate logs to keep diagnostics bounded.
+
 ## 0.2.x — One-table visibility update
 
 - Keep all unique profiles retrieved from the configured subscriptions in one table, including failed and not-yet-tested profiles.
