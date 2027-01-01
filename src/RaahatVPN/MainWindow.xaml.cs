@@ -275,8 +275,8 @@ public partial class MainWindow : Window
     {
         var version = HeaderVersionText.Text;
         var message = _isEnglish
-            ? $"Raahat VPN {version}\\nA Windows client for public V2Ray-compatible profiles."
-            : $"راحت VPN نسخه {version}\\nبرنامه ویندوز برای پروفایل‌های عمومی سازگار با V2Ray.";
+            ? $"Raahat VPN {version}\nA Windows client for public V2Ray-compatible profiles."
+            : $"راحت VPN نسخه {version}\nبرنامه ویندوز برای پروفایل‌های عمومی سازگار با V2Ray.";
         MessageBox.Show(this, message, _isEnglish ? "About Raahat VPN" : "درباره راحت VPN",
             MessageBoxButton.OK, MessageBoxImage.Information);
     }
@@ -651,6 +651,8 @@ public partial class MainWindow : Window
             ServerGrid.Columns[6].Header = "Connectivity test";
             ConnectionStatusText.Text = _isConnected ? "● Connected" : "● Disconnected";
             FooterInfoText.Text = "Sources: public V2Ray subscriptions  |  Tunnel: sing-box / Wintun";
+            ProtocolFilterComboBox.ToolTip = "Filter by protocol";
+            ValidationFilterComboBox.ToolTip = "Filter by test status";
             UpdateActionButtons();
             FooterVersionText.Text = $"Raahat VPN {HeaderVersionText.Text}";
         }
@@ -720,6 +722,8 @@ public partial class MainWindow : Window
             ServerGrid.Columns[6].Header = "آزمون اتصال";
             ConnectionStatusText.Text = _isConnected ? "● متصل" : "● قطع";
             FooterInfoText.Text = "منابع: سابسکریپشن‌های عمومی V2Ray  |  تونل: sing-box / Wintun";
+            ProtocolFilterComboBox.ToolTip = "فیلتر بر اساس پروتکل";
+            ValidationFilterComboBox.ToolTip = "فیلتر بر اساس وضعیت آزمون";
             UpdateActionButtons();
             FooterVersionText.Text = $"راحت VPN {HeaderVersionText.Text}";
         }
@@ -772,10 +776,10 @@ public partial class MainWindow : Window
             : _isConnecting
                 ? (_isEnglish ? "Connecting…" : "در حال اتصال…")
                 : (_isEnglish ? "Connect selected" : "اتصال به سرور انتخابی");
-        DisconnectButton.Content = _isConnecting
-            ? (_isEnglish ? "Cancel connection" : "لغو اتصال")
-            : _isDisconnecting
-                ? (_isEnglish ? "Disconnecting…" : "در حال قطع…")
+        DisconnectButton.Content = _isDisconnecting
+            ? (_isEnglish ? "Disconnecting…" : "در حال قطع…")
+            : _isConnecting
+                ? (_isEnglish ? "Cancel connection" : "لغو اتصال")
                 : (_isEnglish ? "Disconnect" : "قطع اتصال");
         MenuConnectItem.IsEnabled = !blocked && !_isConnected && ServerGrid.SelectedItem is VpnServer;
         MenuAutoConnectItem.IsEnabled = !blocked && !_isConnected;
@@ -856,7 +860,8 @@ public partial class MainWindow : Window
     {
         if (_trayIcon is not null)
         {
-            var state = _isConnected ? "Connected" : _isConnecting ? "Connecting" : "Disconnected";
+            var state = _isDisconnecting ? "Disconnecting" :
+                _isConnecting ? "Connecting" : _isConnected ? "Connected" : "Disconnected";
             _trayIcon.Text = $"Raahat VPN - {state}";
         }
 
@@ -867,9 +872,11 @@ public partial class MainWindow : Window
         {
             _trayDisconnectItem.Enabled = !_isDisconnecting && !_shutdownInProgress &&
                 (_isConnecting || _isConnected);
-            _trayDisconnectItem.Text = _isConnecting
-                ? (_isEnglish ? "Cancel connection" : "لغو اتصال")
-                : (_isEnglish ? "Disconnect VPN" : "قطع اتصال VPN");
+            _trayDisconnectItem.Text = _isDisconnecting
+                ? (_isEnglish ? "Disconnecting…" : "در حال قطع…")
+                : _isConnecting
+                    ? (_isEnglish ? "Cancel connection" : "لغو اتصال")
+                    : (_isEnglish ? "Disconnect VPN" : "قطع اتصال VPN");
         }
     }
 
