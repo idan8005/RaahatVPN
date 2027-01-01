@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json.Nodes;
+using RaahatVPN.Models;
 using RaahatVPN.Services;
 
 static void Assert(bool condition, string message)
@@ -85,5 +86,32 @@ await using (var engine = new RaahatVPN.Services.SingBoxService())
         Assert(true, $"{profile.Protocol} full-tunnel config passes official sing-box check");
     }
 }
+
+var filterPending = new VpnServer
+{
+    Name = "Frankfurt-01",
+    IpAddress = "203.0.113.10",
+    Country = "Germany",
+    CountryCode = "DE",
+    Protocol = "vless",
+    Port = 443,
+    ProbeStatus = ServerListFilter.PendingStatusText
+};
+Assert(ServerListFilter.Matches(filterPending, "frankfurt", "vless", "pending"),
+    "Server list filter matches profile name, protocol and pending state");
+Assert(ServerListFilter.Matches(filterPending, "germany", "all", "pending"),
+    "Server list filter searches country names");
+Assert(!ServerListFilter.Matches(filterPending, null, "trojan", "all"),
+    "Protocol filter excludes other protocols");
+Assert(!ServerListFilter.Matches(filterPending, null, "all", "verified"),
+    "Untested profiles are not classified as verified");
+filterPending.IsReachable = true;
+filterPending.ProbeStatus = "HTTPS verified";
+Assert(ServerListFilter.Matches(filterPending, null, "vless", "verified"),
+    "Verified status filter includes profiles with successful tests");
+filterPending.IsReachable = false;
+filterPending.ProbeStatus = "Full tunnel test failed";
+Assert(ServerListFilter.Matches(filterPending, null, "all", "failed"),
+    "Failed status filter includes tested profiles that failed");
 
 Console.WriteLine("All Raahat VPN subscription tests passed.");
