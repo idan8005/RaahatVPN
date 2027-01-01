@@ -7,6 +7,7 @@ public sealed class AppSettings
     public string GitHubRepository { get; set; } = "idan8005/RaahatVPN";
     public string Language { get; set; } = "fa";
     public bool AutoRefreshOnStart { get; set; } = true;
+    public bool CloseToTray { get; set; } = true;
 
     private static string SettingsPath => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "RaahatVPN", "settings.json");

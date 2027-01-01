@@ -46,11 +46,13 @@ public partial class MainWindow : Window
         InitializeComponent();
         InitializeTrayIcon();
         ServerGrid.ItemsSource = _servers;
+        ServerGrid.SelectionChanged += (_, _) => UpdateActionButtons();
         _serverView = CollectionViewSource.GetDefaultView(_servers);
         _serverView.Filter = FilterServer;
         var appVersion = typeof(MainWindow).Assembly.GetName().Version?.ToString(3) ?? "0.2.0";
         HeaderVersionText.Text = appVersion;
         FooterVersionText.Text = $"راحت VPN {appVersion}";
+        Title = $"راحت VPN {appVersion}";
         _singBox.LogReceived += OnVpnLog;
         _singBox.ConnectionStateChanged += connected =>
         {
@@ -64,6 +66,7 @@ public partial class MainWindow : Window
         _settings = await AppSettings.LoadAsync();
         RepositoryTextBox.Text = _settings.GitHubRepository;
         AutoRefreshCheckBox.IsChecked = _settings.AutoRefreshOnStart;
+        CloseToTrayCheckBox.IsChecked = _settings.CloseToTray;
         _isEnglish = _settings.Language.Equals("en", StringComparison.OrdinalIgnoreCase);
         ApplyLanguage();
         if (_settings.AutoRefreshOnStart) await RefreshServersAsync();
@@ -75,21 +78,27 @@ public partial class MainWindow : Window
             return;
 
         SetBusy(true, "در حال دریافت تازه‌ترین فهرست سرورها از منابع آنلاین…");
-        _servers.Clear();
-        _serverView?.Refresh();
-        ServerGrid.Items.Refresh();
+        var previousProfiles = _servers.ToArray();
+        var receivedNewDirectory = false;
+        if (previousProfiles.Length > 0)
+            ListStatusText.Text = _isEnglish
+                ? $"Refreshing sources; keeping {previousProfiles.Length:N0} previous profiles visible until new results arrive…"
+                : $"در حال تازه‌سازی منابع؛ {previousProfiles.Length:N0} پروفایل قبلی تا دریافت نتیجه جدید حفظ می‌شوند…";
 
         try
         {
             var directory = await _subscriptions.GetServersAsync();
+            // Replace the previous snapshot only after a complete directory response.
             // Keep every deduplicated profile from every feed in this one table.
             // Only the first 48 are tested automatically to keep refresh responsive.
             var allProfiles = directory.Servers.ToArray();
+            _servers.Clear();
+            receivedNewDirectory = true;
             foreach (var profile in allProfiles)
             {
                 profile.IsReachable = false;
                 profile.MeasuredLatencyMs = null;
-                profile.ProbeStatus = "در انتظار آزمون";
+                profile.ProbeStatus = ServerListFilter.PendingStatusText;
                 _servers.Add(profile);
             }
 
@@ -118,7 +127,7 @@ public partial class MainWindow : Window
             // untested profiles last. The auto-connect action uses verified rows only.
             var orderedProfiles = _servers
                 .OrderBy(profile => profile.IsReachable ? 0 :
-                    profile.ProbeStatus == "در انتظار آزمون" ? 1 : 2)
+                    profile.ProbeStatus == ServerListFilter.PendingStatusText ? 1 : 2)
                 .ThenBy(profile => profile.MeasuredLatencyMs ?? int.MaxValue)
                 .ThenBy(profile => profile.Name, StringComparer.OrdinalIgnoreCase)
                 .ToArray();
@@ -138,17 +147,28 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
-            // Keep any profiles already received visible even if the runtime download
-            // or validation step fails. Their row status makes clear they are unverified.
-            foreach (var profile in _servers.Where(profile => !profile.IsReachable &&
-                         profile.ProbeStatus == "در انتظار آزمون"))
-                profile.ProbeStatus = "آزمون انجام نشد؛ موتور یا اتصال را بررسی کنید";
+            // Do not discard the last good snapshot when a later subscription fetch fails.
+            // If a new directory was received, keep its rows visible with an explicit status.
+            if (receivedNewDirectory)
+            {
+                foreach (var profile in _servers.Where(profile => !profile.IsReachable &&
+                             profile.ProbeStatus == ServerListFilter.PendingStatusText))
+                    profile.ProbeStatus = "آزمون انجام نشد؛ موتور یا اتصال را بررسی کنید";
+            }
             _serverView?.Refresh();
             ServerGrid.Items.Refresh();
-            ListStatusText.Text = _servers.Count > 0
-                ? $"{_servers.Count:N0} پروفایل دریافت شد؛ آزمایش خودکار تکمیل نشد."
-                : "دریافت سابسکریپشن‌ها ناموفق بود.";
-            FooterStatusText.Text = "پروفایل‌های دریافت‌شده در جدول باقی مانده‌اند؛ تا تأیید آزمون، اتصال خودکار از آن‌ها استفاده نمی‌کند.";
+            ListStatusText.Text = receivedNewDirectory
+                ? (_servers.Count > 0
+                    ? $"{_servers.Count:N0} پروفایل دریافت شد؛ آزمایش خودکار تکمیل نشد."
+                    : "دریافت پروفایل جدید خالی بود؛ فهرست تازه‌سازی شد.")
+                : (previousProfiles.Length > 0
+                    ? (_isEnglish
+                        ? $"Refresh failed; the previous {previousProfiles.Length:N0} profiles were kept."
+                        : $"تازه‌سازی ناموفق بود؛ {previousProfiles.Length:N0} پروفایل قبلی حفظ شد.")
+                    : (_isEnglish ? "Could not retrieve subscriptions." : "دریافت سابسکریپشن‌ها ناموفق بود."));
+            FooterStatusText.Text = receivedNewDirectory
+                ? "پروفایل‌های دریافت‌شده در جدول باقی مانده‌اند؛ تا تأیید آزمون، اتصال خودکار از آن‌ها استفاده نمی‌کند."
+                : (_isEnglish ? "The last available server list is still shown." : "فهرست قبلی سرورها همچنان نمایش داده می‌شود.");
             MessageBox.Show(this, ex.Message, "خطا در دریافت یا آزمایش سرورها",
                 MessageBoxButton.OK, MessageBoxImage.Warning);
         }
@@ -161,27 +181,168 @@ public partial class MainWindow : Window
     private bool FilterServer(object item)
     {
         if (item is not VpnServer server) return false;
-        var query = SearchBox?.Text?.Trim();
-        if (string.IsNullOrWhiteSpace(query)) return true;
-        return server.Country.Contains(query, StringComparison.CurrentCultureIgnoreCase) ||
-               server.IpAddress.Contains(query, StringComparison.OrdinalIgnoreCase) ||
-               server.DisplayName.Contains(query, StringComparison.CurrentCultureIgnoreCase) ||
-               server.CountryCode.Contains(query, StringComparison.OrdinalIgnoreCase);
+
+        var protocol = (ProtocolFilterComboBox?.SelectedItem as System.Windows.Controls.ComboBoxItem)?.Tag?.ToString();
+        var validation = (ValidationFilterComboBox?.SelectedItem as System.Windows.Controls.ComboBoxItem)?.Tag?.ToString();
+        return ServerListFilter.Matches(server, SearchBox?.Text, protocol, validation);
     }
 
-    private void SearchBox_TextChanged(object sender, System.Windows.Controls.TextChangedEventArgs e) => _serverView?.Refresh();
+    private void SearchBox_TextChanged(object sender, System.Windows.Controls.TextChangedEventArgs e)
+        => _serverView?.Refresh();
+
+    private void ServerFilter_SelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
+        => _serverView?.Refresh();
+
+    private async void ServerGrid_MouseDoubleClick(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    {
+        if (ServerGrid.SelectedItem is VpnServer server)
+            await ConnectOneAsync(server);
+    }
+
+    private void ServerGrid_PreviewMouseRightButtonDown(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    {
+        var current = e.OriginalSource as DependencyObject;
+        while (current is not null && current is not System.Windows.Controls.DataGridRow)
+            current = VisualTreeHelper.GetParent(current);
+
+        if (current is System.Windows.Controls.DataGridRow row)
+            ServerGrid.SelectedItem = row.Item;
+    }
+
+    private async Task ConnectSelectedServerAsync()
+    {
+        if (ServerGrid.SelectedItem is not VpnServer server)
+        {
+            MessageBox.Show(this,
+                _isEnglish ? "Select a server from the list first." : "ابتدا یک سرور را از فهرست انتخاب کنید.",
+                _isEnglish ? "Select a server" : "انتخاب سرور",
+                MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        await ConnectOneAsync(server);
+    }
+
+    private async void ServerContextConnect_Click(object sender, RoutedEventArgs e)
+        => await ConnectSelectedServerAsync();
+
+    private void ServerContextCopyHost_Click(object sender, RoutedEventArgs e)
+    {
+        if (ServerGrid.SelectedItem is not VpnServer server) return;
+        try
+        {
+            System.Windows.Clipboard.SetText($"{server.IpAddress}:{server.Port}");
+            FooterStatusText.Text = _isEnglish ? "Server address copied." : "نشانی سرور کپی شد.";
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, ex.Message,
+                _isEnglish ? "Clipboard error" : "خطا در کپی‌کردن",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    private async void MenuConnect_Click(object sender, RoutedEventArgs e)
+        => await ConnectSelectedServerAsync();
+
+    private async void MenuAutoConnect_Click(object sender, RoutedEventArgs e)
+        => await AutoConnectToBestServerAsync();
+
+    private async void MenuDisconnect_Click(object sender, RoutedEventArgs e)
+        => await DisconnectVpnAsync();
+
+    private async void MenuRefresh_Click(object sender, RoutedEventArgs e)
+        => await RefreshServersAsync();
+
+    private void MenuServers_Click(object sender, RoutedEventArgs e)
+        => MainTabs.SelectedItem = ServersTab;
+
+    private void MenuSettings_Click(object sender, RoutedEventArgs e)
+        => MainTabs.SelectedItem = SettingsTab;
+
+    private void MenuLanguage_Click(object sender, RoutedEventArgs e)
+        => LanguageButton_Click(sender, e);
+
+    private void MenuExit_Click(object sender, RoutedEventArgs e)
+    {
+        _exitRequested = true;
+        Close();
+    }
+
+    private void MenuAbout_Click(object sender, RoutedEventArgs e)
+    {
+        var version = HeaderVersionText.Text;
+        var message = _isEnglish
+            ? $"Raahat VPN {version}\nA Windows client for public V2Ray-compatible profiles."
+            : $"راحت VPN نسخه {version}\nبرنامه ویندوز برای پروفایل‌های عمومی سازگار با V2Ray.";
+        MessageBox.Show(this, message, _isEnglish ? "About Raahat VPN" : "درباره راحت VPN",
+            MessageBoxButton.OK, MessageBoxImage.Information);
+    }
+
+    private void MenuGitHub_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo("https://github.com/idan8005/RaahatVPN") { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, ex.Message, _isEnglish ? "Could not open GitHub" : "بازکردن GitHub ناموفق بود",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    private async void Window_PreviewKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+    {
+        var key = e.Key == System.Windows.Input.Key.System ? e.SystemKey : e.Key;
+        var modifiers = System.Windows.Input.Keyboard.Modifiers;
+
+        if (modifiers == System.Windows.Input.ModifierKeys.Control && key is System.Windows.Input.Key.D1 or System.Windows.Input.Key.NumPad1)
+        {
+            MainTabs.SelectedItem = ServersTab;
+            e.Handled = true;
+            return;
+        }
+
+        if (modifiers == System.Windows.Input.ModifierKeys.Control && key is System.Windows.Input.Key.D2 or System.Windows.Input.Key.NumPad2)
+        {
+            MainTabs.SelectedItem = SettingsTab;
+            e.Handled = true;
+            return;
+        }
+
+        if (modifiers == System.Windows.Input.ModifierKeys.Control && key == System.Windows.Input.Key.Enter)
+        {
+            e.Handled = true;
+            await AutoConnectToBestServerAsync();
+            return;
+        }
+
+        if (key == System.Windows.Input.Key.F5)
+        {
+            e.Handled = true;
+            await RefreshServersAsync();
+            return;
+        }
+
+        if (key == System.Windows.Input.Key.Enter && ServerGrid.IsKeyboardFocusWithin)
+        {
+            e.Handled = true;
+            await ConnectSelectedServerAsync();
+            return;
+        }
+
+        if (key == System.Windows.Input.Key.Escape && (_isConnecting || _isConnected))
+        {
+            e.Handled = true;
+            await DisconnectVpnAsync();
+        }
+    }
 
     private async void RefreshButton_Click(object sender, RoutedEventArgs e) => await RefreshServersAsync();
 
     private async void ConnectButton_Click(object sender, RoutedEventArgs e)
-    {
-        if (ServerGrid.SelectedItem is not VpnServer server)
-        {
-            MessageBox.Show(this, "ابتدا یک سرور را از فهرست انتخاب کنید.", "انتخاب سرور", MessageBoxButton.OK, MessageBoxImage.Information);
-            return;
-        }
-        await ConnectOneAsync(server);
-    }
+        => await ConnectSelectedServerAsync();
 
     private async void AutoConnectButton_Click(object sender, RoutedEventArgs e)
         => await AutoConnectToBestServerAsync();
@@ -343,6 +504,7 @@ public partial class MainWindow : Window
         try { _settings.GitHubRepository = UpdateService.NormalizeRepository(RepositoryTextBox.Text); }
         catch (Exception ex) { MessageBox.Show(this, ex.Message, "نام مخزن نامعتبر است", MessageBoxButton.OK, MessageBoxImage.Warning); return; }
         _settings.AutoRefreshOnStart = AutoRefreshCheckBox.IsChecked == true;
+        _settings.CloseToTray = CloseToTrayCheckBox.IsChecked == true;
         _settings.Language = _isEnglish ? "en" : "fa";
         try
         {
@@ -404,10 +566,19 @@ public partial class MainWindow : Window
         => Process.Start(new ProcessStartInfo("https://github.com/SagerNet/sing-box/releases") { UseShellExecute = true });
 
 
-    private void LanguageButton_Click(object sender, RoutedEventArgs e)
+    private async void LanguageButton_Click(object sender, RoutedEventArgs e)
     {
         _isEnglish = !_isEnglish;
+        _settings.Language = _isEnglish ? "en" : "fa";
         ApplyLanguage();
+        try
+        {
+            await _settings.SaveAsync();
+        }
+        catch (Exception ex)
+        {
+            AppendLog((_isEnglish ? "Could not save language preference: " : "ذخیره زبان ناموفق بود: ") + ex.Message);
+        }
     }
 
     private void ApplyLanguage()
@@ -415,8 +586,35 @@ public partial class MainWindow : Window
         if (_isEnglish)
         {
             FlowDirection = System.Windows.FlowDirection.LeftToRight;
-            Title = "Raahat VPN";
+            Title = $"Raahat VPN {HeaderVersionText.Text}";
             AppTitleText.Text = "Raahat VPN";
+            FileMenuItem.Header = "_File";
+            ConnectionMenuItem.Header = "_Connection";
+            ViewMenuItem.Header = "_View";
+            HelpMenuItem.Header = "_Help";
+            MenuExitItem.Header = "E_xit";
+            MenuConnectItem.Header = "Connect selected";
+            MenuAutoConnectItem.Header = "Connect automatically";
+            MenuDisconnectItem.Header = "Disconnect";
+            MenuRefreshItem.Header = "Refresh server list";
+            MenuServersItem.Header = "Servers";
+            MenuSettingsItem.Header = "Settings";
+            MenuLanguageItem.Header = "Switch to Persian";
+            MenuAboutItem.Header = "About Raahat VPN";
+            MenuGitHubItem.Header = "Official GitHub repository";
+            ProtocolAllItem.Content = "All protocols";
+            ValidationAllItem.Content = "All servers";
+            ValidationVerifiedItem.Content = "Verified";
+            ValidationPendingItem.Content = "Waiting";
+            ValidationFailedItem.Content = "Failed";
+            GeneralSectionTitleText.Text = "General preferences";
+            CloseToTrayCheckBox.Content = "Keep Raahat VPN running in the notification area when the window is closed";
+            if (ServerGrid.ContextMenu is System.Windows.Controls.ContextMenu englishContextMenu &&
+                englishContextMenu.Items.Count >= 2)
+            {
+                ((System.Windows.Controls.MenuItem)englishContextMenu.Items[0]).Header = "Connect to this server";
+                ((System.Windows.Controls.MenuItem)englishContextMenu.Items[1]).Header = "Copy host and port";
+            }
             AppSubtitleText.Text = "Find and connect to public V2Ray profiles";
             LanguageButton.Content = "فارسی";
             ServersTab.Header = "Servers";
@@ -435,14 +633,14 @@ public partial class MainWindow : Window
             UpdateSectionTitleText.Text = "Update center";
             UpdateDescriptionText.Text = "Downloads the latest official release, verifies the installer with SHA-256 and updates your existing installation.";
             SecurityTitleText.Text = "Security and limitations";
-            SecurityDescriptionText.Text = "Public V2Ray profiles are operated by third parties. Their availability, speed and privacy are not guaranteed. A server is shown only after an HTTPS request succeeds through the local proxy; full-tunnel access is tested again when connecting. Do not use public profiles for banking or confidential data.";
+            SecurityDescriptionText.Text = "Public V2Ray profiles are operated by third parties. Their availability, speed and privacy are not guaranteed. All discovered profiles remain in the unified list with an explicit test status. Auto-connect uses only verified profiles, and manual connections undergo a full-tunnel test before success is reported. Do not use public profiles for banking or confidential data.";
             GitHubLabelText.Text = "GitHub repository for updates";
             AutoRefreshCheckBox.Content = "Refresh server list when the app starts";
             SaveSettingsButton.Content = "Save settings";
             CheckUpdateButton.Content = "Check for updates";
             EngineTitleText.Text = "sing-box tunnel engine";
             EngineDescText.Text = "The official sing-box core and signed Wintun tunnel driver are downloaded and SHA-256 verified automatically. VLESS, VMess, Trojan and Shadowsocks profiles are supported.";
-            EngineFootnoteText.Text = "The official sing-box engine and signed Wintun driver are downloaded and verified before use.";
+            EngineFootnoteText.Text = "Each discovered profile remains visible with its test result; unverified profiles are not used for automatic connection.";
             ServerValidationHintText.Text = "All unique profiles share one table. Only verified profiles are used for auto-connect.";
             InstallEngineButton.Content = "Install / update sing-box engine";
             EngineSiteButton.Content = "Official sing-box releases";
@@ -455,13 +653,43 @@ public partial class MainWindow : Window
             ServerGrid.Columns[6].Header = "Connectivity test";
             ConnectionStatusText.Text = _isConnected ? "● Connected" : "● Disconnected";
             FooterInfoText.Text = "Sources: public V2Ray subscriptions  |  Tunnel: sing-box / Wintun";
+            ProtocolFilterComboBox.ToolTip = "Filter by protocol";
+            ValidationFilterComboBox.ToolTip = "Filter by test status";
+            UpdateActionButtons();
             FooterVersionText.Text = $"Raahat VPN {HeaderVersionText.Text}";
         }
         else
         {
             FlowDirection = System.Windows.FlowDirection.RightToLeft;
-            Title = "راحت VPN";
+            Title = $"راحت VPN {HeaderVersionText.Text}";
             AppTitleText.Text = "راحت VPN";
+            FileMenuItem.Header = "پرونده";
+            ConnectionMenuItem.Header = "اتصال";
+            ViewMenuItem.Header = "نمایش";
+            HelpMenuItem.Header = "راهنما";
+            MenuExitItem.Header = "خروج";
+            MenuConnectItem.Header = "اتصال به سرور انتخاب‌شده";
+            MenuAutoConnectItem.Header = "اتصال خودکار";
+            MenuDisconnectItem.Header = "قطع اتصال";
+            MenuRefreshItem.Header = "تازه‌سازی فهرست سرورها";
+            MenuServersItem.Header = "سرورها";
+            MenuSettingsItem.Header = "تنظیمات";
+            MenuLanguageItem.Header = "تغییر زبان به انگلیسی";
+            MenuAboutItem.Header = "درباره راحت VPN";
+            MenuGitHubItem.Header = "مخزن رسمی در GitHub";
+            ProtocolAllItem.Content = "همه پروتکل‌ها";
+            ValidationAllItem.Content = "همه سرورها";
+            ValidationVerifiedItem.Content = "تأییدشده";
+            ValidationPendingItem.Content = "در انتظار آزمون";
+            ValidationFailedItem.Content = "ناموفق";
+            GeneralSectionTitleText.Text = "تنظیمات عمومی";
+            CloseToTrayCheckBox.Content = "با بستن پنجره، راحت VPN در قسمت آیکون‌های کنار ساعت فعال بماند";
+            if (ServerGrid.ContextMenu is System.Windows.Controls.ContextMenu persianContextMenu &&
+                persianContextMenu.Items.Count >= 2)
+            {
+                ((System.Windows.Controls.MenuItem)persianContextMenu.Items[0]).Header = "اتصال به این سرور";
+                ((System.Windows.Controls.MenuItem)persianContextMenu.Items[1]).Header = "کپی میزبان و پورت";
+            }
             AppSubtitleText.Text = "پیدا کردن و اتصال به پروفایل‌های عمومی V2Ray";
             LanguageButton.Content = "English";
             ServersTab.Header = "سرورها";
@@ -480,14 +708,14 @@ public partial class MainWindow : Window
             UpdateSectionTitleText.Text = "مرکز به‌روزرسانی";
             UpdateDescriptionText.Text = "آخرین نسخه رسمی را دریافت می‌کند، فایل نصب را با SHA-256 بررسی می‌کند و نسخه فعلی را به‌روزرسانی می‌کند.";
             SecurityTitleText.Text = "امنیت و محدودیت‌ها";
-            SecurityDescriptionText.Text = "پروفایل‌های عمومی V2Ray را اشخاص ثالث منتشر می‌کنند و پایداری، سرعت یا حریم خصوصی آن‌ها تضمین نمی‌شود. هر پروفایل فقط پس از موفقیت درخواست HTTPS از داخل پراکسی نمایش داده می‌شود و هنگام اتصال، تونل کامل دوباره آزمایش می‌شود. برای بانکداری یا اطلاعات محرمانه از پروفایل‌های عمومی استفاده نکنید.";
+            SecurityDescriptionText.Text = "پروفایل‌های عمومی V2Ray را اشخاص ثالث منتشر می‌کنند و پایداری، سرعت یا حریم خصوصی آن‌ها تضمین نمی‌شود. تمام پروفایل‌های یکتای دریافت‌شده در یک فهرست دیده می‌شوند و وضعیت آزمون هر ردیف مشخص است. اتصال خودکار فقط از پروفایل‌های تأییدشده استفاده می‌کند؛ اتصال دستی نیز پیش از اعلام موفقیت با تونل کامل آزمایش می‌شود. برای بانکداری یا اطلاعات محرمانه از پروفایل‌های عمومی استفاده نکنید.";
             GitHubLabelText.Text = "مخزن GitHub برای دریافت به‌روزرسانی";
             AutoRefreshCheckBox.Content = "هنگام اجرای برنامه، فهرست سرورها به‌روزرسانی شود";
             SaveSettingsButton.Content = "ذخیره تنظیمات";
             CheckUpdateButton.Content = "بررسی به‌روزرسانی برنامه";
             EngineTitleText.Text = "موتور تونل sing-box";
             EngineDescText.Text = "موتور رسمی sing-box و درایور امضاشده Wintun به‌صورت خودکار دریافت و با SHA-256 بررسی می‌شوند. پروفایل‌های VLESS، VMess، Trojan و Shadowsocks پشتیبانی می‌شوند.";
-            EngineFootnoteText.Text = "موتور رسمی و درایور امضاشده پیش از استفاده دریافت و بررسی می‌شوند.";
+            EngineFootnoteText.Text = "تمام پروفایل‌های دریافت‌شده در فهرست باقی می‌مانند و وضعیت آزمونشان مشخص است؛ پروفایل تأییدنشده برای اتصال خودکار استفاده نمی‌شود.";
             ServerValidationHintText.Text = "همه پروفایل‌های یکتا در یک جدول‌اند؛ اتصال خودکار فقط از گزینه‌های تأییدشده استفاده می‌کند.";
             InstallEngineButton.Content = "نصب / به‌روزرسانی موتور sing-box";
             EngineSiteButton.Content = "انتشارهای رسمی sing-box";
@@ -500,6 +728,9 @@ public partial class MainWindow : Window
             ServerGrid.Columns[6].Header = "آزمون اتصال";
             ConnectionStatusText.Text = _isConnected ? "● متصل" : "● قطع";
             FooterInfoText.Text = "منابع: سابسکریپشن‌های عمومی V2Ray  |  تونل: sing-box / Wintun";
+            ProtocolFilterComboBox.ToolTip = "فیلتر بر اساس پروتکل";
+            ValidationFilterComboBox.ToolTip = "فیلتر بر اساس وضعیت آزمون";
+            UpdateActionButtons();
             FooterVersionText.Text = $"راحت VPN {HeaderVersionText.Text}";
         }
 
@@ -546,6 +777,29 @@ public partial class MainWindow : Window
         AutoConnectButton.IsEnabled = !blocked && !_isConnected;
         DisconnectButton.IsEnabled = !_isDisconnecting && !_shutdownInProgress &&
             (_isConnecting || (!blocked && _isConnected));
+        ConnectButton.Content = _isConnected
+            ? (_isEnglish ? "Connected" : "متصل")
+            : _isConnecting
+                ? (_isEnglish ? "Connecting…" : "در حال اتصال…")
+                : (_isEnglish ? "Connect selected" : "اتصال به سرور انتخابی");
+        DisconnectButton.Content = _isDisconnecting
+            ? (_isEnglish ? "Disconnecting…" : "در حال قطع…")
+            : _isConnecting
+                ? (_isEnglish ? "Cancel connection" : "لغو اتصال")
+                : (_isEnglish ? "Disconnect" : "قطع اتصال");
+        MenuConnectItem.IsEnabled = !blocked && !_isConnected && ServerGrid.SelectedItem is VpnServer;
+        MenuAutoConnectItem.IsEnabled = !blocked && !_isConnected;
+        MenuDisconnectItem.IsEnabled = !_isDisconnecting && !_shutdownInProgress &&
+            (_isConnecting || _isConnected);
+        MenuRefreshItem.IsEnabled = !blocked && !_isConnected;
+        if (ServerGrid.ContextMenu is System.Windows.Controls.ContextMenu contextMenu &&
+            contextMenu.Items.Count >= 2)
+        {
+            if (contextMenu.Items[0] is System.Windows.Controls.MenuItem connectContextItem)
+                connectContextItem.IsEnabled = !blocked && !_isConnected && ServerGrid.SelectedItem is VpnServer;
+            if (contextMenu.Items[1] is System.Windows.Controls.MenuItem copyContextItem)
+                copyContextItem.IsEnabled = ServerGrid.SelectedItem is VpnServer;
+        }
         SaveSettingsButton.IsEnabled = !blocked;
         CheckUpdateButton.IsEnabled = !blocked;
         InstallEngineButton.IsEnabled = !blocked;
@@ -618,7 +872,8 @@ public partial class MainWindow : Window
     {
         if (_trayIcon is not null)
         {
-            var state = _isConnected ? "Connected" : _isConnecting ? "Connecting" : "Disconnected";
+            var state = _isDisconnecting ? "Disconnecting" :
+                _isConnecting ? "Connecting" : _isConnected ? "Connected" : "Disconnected";
             _trayIcon.Text = $"Raahat VPN - {state}";
         }
 
@@ -626,8 +881,15 @@ public partial class MainWindow : Window
         if (_trayConnectItem is not null)
             _trayConnectItem.Enabled = !blocked && !_isConnected;
         if (_trayDisconnectItem is not null)
+        {
             _trayDisconnectItem.Enabled = !_isDisconnecting && !_shutdownInProgress &&
                 (_isConnecting || _isConnected);
+            _trayDisconnectItem.Text = _isDisconnecting
+                ? (_isEnglish ? "Disconnecting…" : "در حال قطع…")
+                : _isConnecting
+                    ? (_isEnglish ? "Cancel connection" : "لغو اتصال")
+                    : (_isEnglish ? "Disconnect VPN" : "قطع اتصال VPN");
+        }
     }
 
     private void RestoreWindow()
@@ -636,8 +898,6 @@ public partial class MainWindow : Window
         if (!IsVisible) Show();
         WindowState = WindowState.Normal;
         Activate();
-        Topmost = true;
-        Topmost = false;
         Focus();
     }
 
@@ -647,12 +907,12 @@ public partial class MainWindow : Window
 
         // The X button hides the window completely from the taskbar.
         // The app and VPN stay alive in the Windows notification area.
-        if (!_exitRequested)
+        if (!_exitRequested && _settings.CloseToTray && _trayIcon is not null)
         {
             e.Cancel = true;
             ShowInTaskbar = false;
             Hide();
-            _trayIcon?.ShowBalloonTip(
+            _trayIcon.ShowBalloonTip(
                 1200, "Raahat VPN",
                 _isEnglish
                     ? "Raahat VPN is still running in the notification area."

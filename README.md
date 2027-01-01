@@ -65,3 +65,9 @@ Requirements: Windows 10/11 x64 and .NET 11 SDK.
 Windows GitHub Actions builds the self-contained WPF app and installer. Parser/configuration regression tests run before packaging.
 
 Repository: https://github.com/idan8005/RaahatVPN
+
+## Standard Windows navigation and server controls
+
+The Windows interface uses the native title bar and application icon, a File / Connection / View / Help menu, Servers and Settings tabs, and a persistent status footer. The server table supports text search, protocol and test-status filters, sortable columns, double-click connection, and a right-click menu to connect or copy the host and port. F5 refreshes the list; Ctrl+1 and Ctrl+2 switch tabs; Ctrl+Enter starts automatic connection; Enter connects the selected row when the table is focused; Esc cancels or disconnects. Closing the window can keep Raahat VPN running in the notification area; this preference is enabled by default and can be changed in Settings.
+
+The full acceptance contract is documented in [UI-STANDARDS.md](UI-STANDARDS.md). The interface does not claim that a profile is working until its relevant HTTPS and tunnel checks succeed.

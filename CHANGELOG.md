@@ -25,3 +25,12 @@ Known limitations:
 - Only TCP, WebSocket, gRPC, HTTP and HTTPUpgrade transports are accepted in this release.
 - Full-device TUN is included; per-app split tunneling and an independently configurable kill switch are not included.
 - Live connectivity still depends on the user's ISP and network. CI can validate software and build checks, but cannot certify every Iranian carrier.
+## Upcoming — Windows-standard UI and interactions
+
+- Added File, Connection, View and Help menus with keyboard navigation and shortcuts.
+- Added protocol and test-status filtering to the single unified server table.
+- Added double-click connect and a server context menu for connect/copy-host actions.
+- Added a persisted close-to-notification-area preference, enabled by default.
+- Made connection/cancellation labels and action availability reflect the current lifecycle state.
+- Corrected help text so it no longer suggests that untested profiles are hidden.
+- Documented the Windows UI acceptance contract in `UI-STANDARDS.md`.
