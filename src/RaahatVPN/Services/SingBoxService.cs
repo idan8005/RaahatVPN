@@ -360,7 +360,7 @@ public sealed class SingBoxService : IAsyncDisposable
                 using var handler = new HttpClientHandler
                 {
                     UseProxy = true,
-                    Proxy = new WebProxy($"http://127.0.0.1:{port}", bypassOnLocal: false),
+                    Proxy = new WebProxy(new Uri($"http://127.0.0.1:{port}")) { BypassProxyOnLocal = false },
                     UseDefaultCredentials = false
                 };
                 using var client = new HttpClient(handler) { Timeout = timeout };
